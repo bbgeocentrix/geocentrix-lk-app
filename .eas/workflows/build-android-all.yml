@@ -1,0 +1,19 @@
+name: Android all profiles (preview + production)
+
+on:
+  workflow_dispatch: {}
+
+jobs:
+  build_android_preview:
+    name: Preview APK
+    type: build
+    params:
+      platform: android
+      profile: preview
+
+  build_android_production:
+    name: Production APK
+    type: build
+    params:
+      platform: android
+      profile: production

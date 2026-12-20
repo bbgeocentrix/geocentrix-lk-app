@@ -1,0 +1,14 @@
+name: Android production APK
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: ['release/*']
+
+jobs:
+  build_android_production:
+    name: Build Android production APK
+    type: build
+    params:
+      platform: android
+      profile: production
