@@ -1,0 +1,78 @@
+# GEOCENTRIX-LK V5 — multi-ABI Android APK builds (EAS)
+# Package: bb.geocentrix.lk.app
+#
+# Produces APKs for:
+#   - armeabi-v7a  (armv7 phones / older devices)
+#   - arm64-v8a    (modern phones / tablets / many TV boxes)
+#   - x86 / x86_64 (emulators / some PC Android runtimes)
+# Optional universal (fat) APK via EAS/Gradle.
+#
+# This Expo project does NOT emit .ipa / .dmg / .exe / .AppImage / .wgt / .ipk.
+# Those need Apple / Electron-Tauri / Tizen / webOS toolchains and certificates.
+
+name: Android multi-ABI APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "EAS build profile"
+        required: true
+        default: "preview"
+        type: choice
+        options:
+          - preview
+          - production
+          - development
+  push:
+    branches: [main, master]
+    paths:
+      - "app/**"
+      - "components/**"
+      - "app.config.ts"
+      - "package.json"
+      - "eas.json"
+      - ".github/workflows/**"
+
+jobs:
+  android:
+    name: Build Android APKs (bb.geocentrix.lk.app)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Enable Corepack / pnpm
+        run: corepack enable && corepack prepare pnpm@9.12.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: Setup Expo / EAS
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: EAS build (Android APK, all configured ABIs)
+        run: |
+          echo "Package: bb.geocentrix.lk.app"
+          echo "ABIs: armeabi-v7a, arm64-v8a, x86, x86_64"
+          eas build --platform android --profile ${{ github.event.inputs.profile || 'preview' }} --non-interactive
+
+      - name: Build summary
+        run: |
+          cat <<'EOT'
+          Download APKs from the Expo dashboard (https://expo.dev).
+          Expected artifact naming (EAS / Gradle):
+            app-armeabi-v7a-release.apk
+            app-arm64-v8a-release.apk
+            app-x86-release.apk
+            app-x86_64-release.apk
+            (optional) app-universal-release.apk when enabled in Gradle
+          EOT
