@@ -9,6 +9,26 @@ Android shell for **https://geocentrix-lk.up.railway.app**
 | **Scheme** | `geocentrixlk` |
 | **Owner** | BIG BOSS |
 
+## EAS dependency installation
+
+The project uses **pnpm 9.12.0** (`packageManager` in `package.json`). The EAS
+profiles enable Corepack and pin pnpm 9.12.0. `pnpm-lock.yaml` is included so EAS
+detects pnpm instead of falling back to Yarn Classic. The first EAS install is
+temporarily allowed to refresh this starter lockfile because the source archive
+did not include a complete dependency lock.
+
+For reproducible local and cloud builds, generate the complete lockfile from the
+project root and commit the resulting `pnpm-lock.yaml`:
+
+```bash
+corepack enable
+corepack pnpm@9.12.0 install
+```
+
+After committing the complete lockfile, remove `EAS_NO_FROZEN_LOCKFILE` from
+the `development`, `preview`, and `production` profile environments in `eas.json`
+to restore frozen-lockfile installs.
+
 ## Local development
 
 ```bash

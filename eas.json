@@ -10,6 +10,11 @@
       "android": {
         "buildType": "apk",
         "gradleCommand": ":app:assembleDebug"
+      },
+      "corepack": true,
+      "pnpm": "9.12.0",
+      "env": {
+        "EAS_NO_FROZEN_LOCKFILE": "1"
       }
     },
     "preview": {
@@ -18,16 +23,22 @@
         "buildType": "apk"
       },
       "env": {
-        "APP_ENV": "preview"
-      }
+        "APP_ENV": "preview",
+        "EAS_NO_FROZEN_LOCKFILE": "1"
+      },
+      "corepack": true,
+      "pnpm": "9.12.0"
     },
     "production": {
       "android": {
         "buildType": "apk"
       },
       "env": {
-        "APP_ENV": "production"
-      }
+        "APP_ENV": "production",
+        "EAS_NO_FROZEN_LOCKFILE": "1"
+      },
+      "corepack": true,
+      "pnpm": "9.12.0"
     }
   },
   "submit": {
