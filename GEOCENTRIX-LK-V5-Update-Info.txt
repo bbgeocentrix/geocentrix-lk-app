@@ -1,0 +1,39 @@
+GEOCENTRIX-LK  ·  V5 update package  ·  app version 1.3.0
+=========================================================
+
+PACKAGE NAME CHANGE
+  Old: space.manus.geocentrix.t027207587983919
+  New: bb.geocentrix.lk.app
+  Scheme: geocentrixlk
+
+Main structure kept (Expo + WebView). Website:
+  https://geocentrix-lk.up.railway.app
+
+Included features
+-----------------
+• Back: history → Home → double-tap Exit (+ cache clear on exit)
+• Larger WebView (tight padding)
+• Download manager + % progress + notification when allowed
+• Orientation / Auto PiP / video double-tap helpers in Settings
+• No-cache WebView load path
+• Android 8+ multi-ABI APKs (armv7, arm64, x86, x86_64)
+• GitHub Actions + EAS build guide (README + docs)
+
+Not produced by this project alone
+----------------------------------
+.ipa .dmg .exe .AppImage .wgt .ipk  (other toolchains required)
+
+Build
+-----
+1. Push to GitHub
+2. EXPO_TOKEN secret
+3. Actions → Android multi-ABI APK
+   or: eas build -p android --profile preview
+
+Files
+-----
+docs/GEOCENTRIX-LK-V5-UPDATE.md
+README.md
+app.config.ts  (package bb.geocentrix.lk.app)
+.github/workflows/android-build.yml
+eas.json

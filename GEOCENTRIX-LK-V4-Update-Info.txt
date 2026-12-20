@@ -1,0 +1,32 @@
+GEOCENTRIX-LK  ·  V4 update package  ·  app version 1.2.0
+=========================================================
+
+Main structure kept (Expo + WebView shell). Website remains
+https://geocentrix-lk.up.railway.app
+
+Implemented in this zip
+-----------------------
+• Back: WebView history → else Home → double-tap + Exit dialog
+  (exit clears cache/history)
+• Larger WebView (reduced padding / margins / chrome)
+• Download manager + % progress; Android notification when allowed
+• Settings: orientation cycle, Auto PiP on/off, video double-tap skip helpers
+• No-cache WebView load path
+• Android 8+ (minSdk 26), ABIs: armv7 / arm64 / x86 / x86_64
+• GitHub Actions workflow + eas.json for multi-ABI APK builds
+• README + docs/GEOCENTRIX-LK-V4-UPDATE.md
+
+Not claimed / not produced from this RN project alone
+-----------------------------------------------------
+• .ipa / .dmg / .exe / .AppImage / .wgt / .ipk (need other toolchains)
+• Real “20x / 100x” speed multipliers (marketing numbers only)
+• Full custom volume/brightness slide UI over every third-party player
+• Phone-state / contacts / broad storage permissions
+
+Build APKs
+----------
+1. Push repo to GitHub
+2. Expo account + EXPO_TOKEN secret
+3. Actions → “Android multi-ABI APK”  or  eas build -p android --profile preview
+
+See README.md and docs/GEOCENTRIX-LK-V4-UPDATE.md
