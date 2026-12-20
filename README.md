@@ -82,3 +82,40 @@ Embed only. Host the site on Railway, Vercel, Cloudflare Pages, or any free host
 ## Security
 
 HTTPS trusted host, confirmed external links, download allowlist, private storage. Not antivirus.
+
+## EAS project linking (required before cloud builds)
+
+This repository uses a dynamic `app.config.ts`. Expo's `eas init` command creates or links the cloud project, but dynamic config files must be updated manually.
+
+1. From the repository root, authenticate with the Expo account that should own this app:
+
+   ```bash
+   npx --yes eas-cli@latest whoami
+   npx --yes eas-cli@latest login
+   ```
+
+   Skip `login` when `whoami` already shows the correct account.
+
+2. Create or link the EAS project:
+
+   ```bash
+   npx --yes eas-cli@latest init
+   ```
+
+   Select the correct Expo account. Reuse the existing `geocentrix-lk` project if one already exists; otherwise create it. Copy the UUID printed by the CLI.
+
+3. Open `app.config.ts` and replace `PASTE_EAS_PROJECT_ID_HERE` in the `easProjectId` constant with that exact UUID. Do not use a database, app, or GitHub ID. The UUID must be the EAS project ID.
+
+4. Verify that Expo resolves the project ID, then commit and push:
+
+   ```bash
+   npx --yes expo config --json
+   git add app.config.ts
+   git commit -m "Link app to EAS project"
+   git push
+   ```
+
+   In the resolved JSON, confirm `extra.eas.projectId` contains the UUID before starting the GitHub/EAS build again.
+
+Until the real UUID replaces the placeholder, the EAS project is not linked and cloud builds will continue to fail at project identification.
+

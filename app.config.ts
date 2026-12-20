@@ -22,6 +22,14 @@ const bundleId =
 // Deep-link scheme derived from package (stable, no manus timestamp)
 const schemeFromBundleId = "geocentrixlk";
 
+// Link this app to the EAS project created/selected by `eas init`.
+// Replace the placeholder with the UUID printed by EAS CLI before building.
+const easProjectId = "3a0faf49-35d9-4d64-83d7-16eae12df546";
+const hasValidEasProjectId =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    easProjectId,
+  );
+
 const env = {
   appName: "GEOCENTRIX-LK",
   appSlug: "geocentrix-lk",
@@ -56,7 +64,12 @@ const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
   version: "1.3.0",
-  extra: publicRuntime,
+  extra: {
+    ...publicRuntime,
+    ...(hasValidEasProjectId
+      ? { eas: { projectId: easProjectId } }
+      : {}),
+  },
   orientation: "default",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
