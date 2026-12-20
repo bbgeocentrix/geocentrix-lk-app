@@ -24,7 +24,7 @@ const schemeFromBundleId = "geocentrixlk";
 
 // Link this app to the EAS project created/selected by `eas init`.
 // Replace the placeholder with the UUID printed by EAS CLI before building.
-const easProjectId = "3a0faf49-35d9-4d64-83d7-16eae12df546";
+const easProjectId = "ed027e88-210a-4e8e-8e3b-d36f5ccd83dc";
 const hasValidEasProjectId =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     easProjectId,
