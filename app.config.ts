@@ -24,7 +24,7 @@ const schemeFromBundleId = "geocentrixlk";
 
 // Link this app to the EAS project created/selected by `eas init`.
 // Replace the placeholder with the UUID printed by EAS CLI before building.
-const easProjectId = "ed027e88-210a-4e8e-8e3b-d36f5ccd83dc";
+const easProjectId = "4a158914-f2c1-4fee-8607-dd41fd22017f";
 const hasValidEasProjectId =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     easProjectId,
@@ -32,7 +32,7 @@ const hasValidEasProjectId =
 
 const env = {
   appName: "GEOCENTRIX-LK",
-  appSlug: "geocentrix-lk",
+  appSlug: "big-boss",
   logoUrl: "./assets/images/icon.png",
   scheme: schemeFromBundleId,
   iosBundleId: bundleId,
