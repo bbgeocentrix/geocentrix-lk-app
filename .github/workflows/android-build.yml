@@ -1,4 +1,4 @@
-name: Build Android APK and Release
+name: Build and Publish APK
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    name: Build and Publish APK
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -22,45 +22,43 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: pnpm
 
-      - name: Enable Corepack and activate pnpm
+      # Install pnpm directly with npm so the executable is definitely on PATH.
+      - name: Install pnpm
         run: |
-          corepack enable
-          corepack prepare pnpm@9.12.0 --activate
+          npm install --global pnpm@9.12.0
+          pnpm --version
 
       - name: Setup Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
-          cache: gradle
+          java-version: '17'
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
       - name: Generate Android project
-        run: pnpm exec expo prebuild --platform android --no-install --clean
+        run: pnpm exec expo prebuild --platform android --no-install
 
-      - name: Build installable debug APK
+      - name: Build debug APK
         run: |
           chmod +x android/gradlew
           cd android
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew assembleDebug
 
-      - name: Upload APK as workflow artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: geocentrix-lk-debug-apk
+          name: geocentrix-lk-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Create GitHub Release and attach APK
+      - name: Publish APK to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
           name: GeoCentrix LK ${{ github.ref_name }}
           generate_release_notes: true
           files: android/app/build/outputs/apk/debug/app-debug.apk
