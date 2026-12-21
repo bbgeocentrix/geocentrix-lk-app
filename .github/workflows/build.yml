@@ -1,0 +1,190 @@
+# GEOCENTRIX-LK V6 - builds 5 APKs + Windows EXE and publishes them to Release v6
+# Put this file at: .github/workflows/build.yml (repository root)
+name: Build and Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v6' }}
+
+jobs:
+  apk:
+    name: APK ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: armeabi-v7a, archs: "armeabi-v7a" }
+          - { label: arm64-v8a, archs: "arm64-v8a" }
+          - { label: x86, archs: "x86" }
+          - { label: x86_64, archs: "x86_64" }
+          - { label: universal, archs: "armeabi-v7a,arm64-v8a,x86,x86_64" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.12.0 --activate
+          pnpm install --no-frozen-lockfile
+      - name: Align Expo package versions
+        run: npx expo install --fix || true
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --clean --no-install
+      - name: Build release APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=${{ matrix.archs }} "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/GEOCENTRIX-LK-${{ matrix.label }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.label }}
+          path: out/*.apk
+          if-no-files-found: error
+
+  web:
+    name: Web export (for EXE)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install dependencies
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.12.0 --activate
+          pnpm install --no-frozen-lockfile
+      - name: Align Expo package versions
+        run: npx expo install --fix || true
+      - name: Export web build (single page)
+        run: |
+          sed -i 's/output: "static"/output: "single"/' app.config.ts
+          npx expo export --platform web --output-dir dist-web
+          test -f dist-web/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: dist-web
+          if-no-files-found: error
+
+  exe:
+    name: Windows EXE
+    needs: web
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: web
+          path: desktop/web
+      - name: Create Electron app
+        shell: bash
+        run: |
+          cp assets/images/icon.png desktop/icon.png
+          cat > desktop/package.json <<'JSON'
+          {
+            "name": "geocentrix-lk",
+            "version": "1.5.0",
+            "description": "GEOCENTRIX-LK desktop",
+            "author": "GEOCENTRIX-LK",
+            "main": "main.js",
+            "devDependencies": { "electron": "38.2.0", "electron-builder": "26.0.12" },
+            "build": {
+              "appId": "bb.geocentrix.lk.app",
+              "productName": "GEOCENTRIX-LK",
+              "directories": { "output": "out" },
+              "files": ["main.js", "web/**/*"],
+              "win": { "target": "nsis", "icon": "icon.png" },
+              "nsis": {
+                "oneClick": false,
+                "allowToChangeInstallationDirectory": true,
+                "artifactName": "GEOCENTRIX-LK-Setup.exe"
+              }
+            }
+          }
+          JSON
+          cat > desktop/main.js <<'JS'
+          const { app, BrowserWindow, shell } = require("electron");
+          const http = require("http");
+          const fs = require("fs");
+          const path = require("path");
+          const root = path.join(__dirname, "web");
+          const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
+            ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg",
+            ".svg": "image/svg+xml", ".ico": "image/x-icon", ".ttf": "font/ttf", ".woff2": "font/woff2" };
+          const server = http.createServer((req, res) => {
+            let file = path.join(root, decodeURIComponent(req.url.split("?")[0]));
+            if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
+              file = path.join(root, "index.html");
+            }
+            res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
+            res.end(fs.readFileSync(file));
+          });
+          function createWindow() {
+            const win = new BrowserWindow({ width: 1280, height: 800, backgroundColor: "#080808", autoHideMenuBar: true });
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              if (url.startsWith("https://")) shell.openExternal(url);
+              return { action: "deny" };
+            });
+            win.loadURL("http://127.0.0.1:" + server.address().port + "/");
+          }
+          if (!app.requestSingleInstanceLock()) app.quit();
+          else app.whenReady().then(() => server.listen(47821, "127.0.0.1", createWindow));
+          app.on("window-all-closed", () => app.quit());
+          JS
+      - name: Build installer
+        working-directory: desktop
+        run: |
+          npm install
+          npx electron-builder --win --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: desktop/out/GEOCENTRIX-LK-Setup.exe
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    needs: [apk, exe]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          pattern: "{apk-*,windows-exe}"
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: GEOCENTRIX-LK ${{ env.RELEASE_TAG }}
+          target_commitish: ${{ github.sha }}
+          files: files/*
+          fail_on_unmatched_files: true
