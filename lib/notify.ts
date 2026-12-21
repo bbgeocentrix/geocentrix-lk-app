@@ -81,18 +81,37 @@ export async function showDownloadNotification(info: DownloadNote) {
   }
 }
 
-export async function showMediaNotification(title: string, playing: boolean) {
+function fmtTime(t?: number) {
+  if (t == null || !isFinite(t) || t < 0) return "";
+  const s = Math.floor(t);
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? "0" : ""}${r}`;
+}
+
+export async function showMediaNotification(
+  title: string,
+  playing: boolean,
+  current?: number,
+  duration?: number,
+) {
   if (Platform.OS !== "android") return;
   try {
+    const pos =
+      duration && duration > 0 && current != null
+        ? ` · ${fmtTime(current)} / ${fmtTime(duration)}`
+        : current != null && current > 0
+          ? ` · ${fmtTime(current)}`
+          : "";
     await Notifications.scheduleNotificationAsync({
       identifier: MEDIA_ID,
       content: {
         title: title || "GEOCENTRIX-LK",
-        body: playing ? "▶ Playing" : "⏸ Paused",
+        body: (playing ? "▶ Playing" : "⏸ Paused") + pos,
         sticky: true,
         autoDismiss: false,
         categoryIdentifier: "gx-media",
-        data: { type: "media" },
+        data: { type: "media", current, duration },
       },
       trigger: { channelId: "gx-media" },
     });
