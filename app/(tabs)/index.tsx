@@ -14,6 +14,7 @@ import {
   Switch,
   StyleSheet,
   Text,
+  TextInput,
   ToastAndroid,
   View,
   useWindowDimensions,
@@ -31,6 +32,17 @@ import { AppIcon } from "@/components/geocentrix/app-icon";
 import { SiteBrowser, type BrowserHandle, type SiteMessage } from "@/components/geocentrix/site-browser";
 import { ExtraSettings } from "@/components/geocentrix/settings-extra";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type GxSettings } from "@/lib/gx-settings";
+import {
+  clearPassword,
+  clearSessionUnlock,
+  hasPassword as checkHasPassword,
+  isSessionUnlocked,
+  markSessionUnlocked,
+  setPassword,
+  tryBiometricUnlock,
+  verifyPassword,
+} from "@/lib/app-lock";
+import * as IntentLauncher from "expo-intent-launcher";
 import {
   MEDIA_ACTION_STOP,
   MEDIA_ACTION_TOGGLE,
@@ -102,6 +114,14 @@ export default function HomeScreen() {
   const [siteTheme, setSiteTheme] = useState<string | null>(null);
   const [accountItems, setAccountItems] = useState<{ k: string; v: string }[] | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [locked, setLocked] = useState(false);
+  const [lockReady, setLockReady] = useState(false);
+  const [passwordExists, setPasswordExists] = useState(false);
+  const [lockInput, setLockInput] = useState("");
+  const [lockError, setLockError] = useState("");
+  const [setupPassVisible, setSetupPassVisible] = useState(false);
+  const [setupPass1, setSetupPass1] = useState("");
+  const [setupPass2, setSetupPass2] = useState("");
   const fsOrientation = useRef<"sensor" | "landscape" | "portrait">("sensor");
   const orientationModeRef = useRef<OrientationMode>("auto");
   const immersiveRef = useRef(false);
@@ -163,6 +183,21 @@ export default function HomeScreen() {
       orientationModeRef.current = mode;
       void applyOrientationMode(mode, false);
       void setupNotifications();
+      // App lock: require unlock when enabled + password set and session not unlocked
+      try {
+        const exists = await checkHasPassword();
+        setPasswordExists(exists);
+        if (loaded.appLockEnabled && exists) {
+          const sessionOk = await isSessionUnlocked();
+          setLocked(!sessionOk);
+        } else {
+          setLocked(false);
+        }
+      } catch {
+        setLocked(false);
+      } finally {
+        setLockReady(true);
+      }
     })();
     return () => { alive = false; };
   }, [applyOrientationMode]);
@@ -174,12 +209,20 @@ export default function HomeScreen() {
   useEffect(() => { if (settingsReady) browserRef.current?.applySettings(settings); }, [settings, settingsReady]);
 
   // Tell the page when the app is minimised so it can keep playing / enter PiP (no reload on return).
+  // Also re-lock when device lock protection is on.
   useEffect(() => {
     const sub = AppState.addEventListener("change", (state) => {
-      browserRef.current?.setBackground(state !== "active");
+      const bg = state !== "active";
+      browserRef.current?.setBackground(bg);
+      if (bg && settings.deviceLockProtection && settings.appLockEnabled && passwordExists) {
+        void clearSessionUnlock();
+        setLocked(true);
+        setLockInput("");
+        setLockError("");
+      }
     });
     return () => sub.remove();
-  }, []);
+  }, [settings.deviceLockProtection, settings.appLockEnabled, passwordExists]);
 
   // Player notification buttons -> page
   useEffect(() => {
@@ -277,16 +320,41 @@ export default function HomeScreen() {
       case "brightness":
         if (Platform.OS !== "web") void Brightness.setBrightnessAsync(Math.max(0.02, Math.min(1, message.value))).catch(() => {});
         break;
+      case "deviceVolume": {
+        // HTML page cannot change system volume; surface a short hint. Volume keys still work.
+        if (Platform.OS === "android" && message.delta) {
+          ToastAndroid.show(message.delta > 0 ? "Volume +" : "Volume −", ToastAndroid.SHORT);
+        }
+        break;
+      }
+      case "pip":
+        // WebView PiP request fallback — best-effort toast; system PiP may still open from injection
+        if (Platform.OS === "android") ToastAndroid.show("Picture-in-picture", ToastAndroid.SHORT);
+        break;
       case "media":
         mediaPlayingRef.current = message.playing;
         if (message.ended) { void clearMediaNotification(); break; }
-        if (settings.mediaNotification && permissionState === "granted") void showMediaNotification(message.title ?? "", message.playing);
+        if (settings.mediaNotification && permissionState === "granted") {
+          void showMediaNotification(message.title ?? "", message.playing, message.current, message.duration);
+        }
         break;
       case "theme":
         if (settings.themeSync) setSiteTheme(message.color);
         break;
       case "account":
         setAccountItems(message.items);
+        break;
+      case "exportData":
+        try {
+          const payload = JSON.stringify(message.payload ?? {});
+          void AsyncStorage.setItem("geocentrix.export.backup.v1", payload);
+          Alert.alert("Export saved", "Non-secret website data was copied into the app's encrypted local backup.");
+        } catch {
+          Alert.alert("Export failed", "Could not save the export on this device.");
+        }
+        break;
+      case "importData":
+        Alert.alert(message.ok ? "Import complete" : "Import failed", message.ok ? "Local website values were restored." : "The backup could not be applied.");
         break;
     }
   }, [enterFullscreen, leaveFullscreen, rotateFullscreen, permissionState, settings.mediaNotification, settings.themeSync]);
@@ -353,8 +421,30 @@ export default function HomeScreen() {
     const url = request.url;
     try {
       const parsed = new URL(url);
-      if (parsed.protocol === "https:" && parsed.hostname === "geocentrix-lk.up.railway.app" && parsed.port === "" && !parsed.username && !parsed.password) return true;
+      const host = parsed.hostname.toLowerCase();
+      // Official GEOCENTRIX-LK hosts stay inside the WebView
+      const official =
+        host === "geocentrix-lk.up.railway.app" ||
+        host === "geocentrix.lk" ||
+        host.endsWith(".geocentrix.lk") ||
+        host === "www.geocentrix.lk";
+      if (parsed.protocol === "https:" && official && parsed.port === "" && !parsed.username && !parsed.password) {
+        return true;
+      }
+      // App / deep links for official package — open via Android intent when possible
+      if (parsed.protocol === "geocentrixlk:" || parsed.protocol === "intent:") {
+        void Linking.openURL(url).catch(() => {});
+        return false;
+      }
       if (parsed.protocol !== "https:") return false;
+      // Try opening known app links with intent (YouTube, maps, etc. remain external)
+      if (Platform.OS === "android" && (host.includes("geocentrix") || host.includes("railway.app"))) {
+        void IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
+          data: url,
+          flags: 268435456,
+        }).catch(() => void openExternal(url));
+        return false;
+      }
     } catch {
       if (url === "about:blank") return true;
     }
@@ -376,11 +466,26 @@ export default function HomeScreen() {
 
   const pushHistory = useCallback((item: HistoryItem) => {
     setHistory((prior) => {
-      const next = [item, ...prior.filter((h) => h.id !== item.id)].slice(0, 30);
+      let next = [item, ...prior.filter((h) => h.id !== item.id)].slice(0, 40);
+      const limitMb = settings.cacheLimitMb || 0;
+      if (limitMb > 0) {
+        const limitBytes = limitMb * 1048576;
+        let total = next.reduce((s, h) => s + (h.size || 0), 0);
+        while (total > limitBytes && next.length > 1) {
+          const dropped = next.pop();
+          total -= dropped?.size || 0;
+        }
+        if (total > limitBytes) {
+          // Still over: clear website cache as well
+          try {
+            browserRef.current?.clearCache();
+          } catch { /* ignore */ }
+        }
+      }
       void AsyncStorage.setItem("geocentrix.downloads.v6", JSON.stringify(next)).catch(() => {});
       return next;
     });
-  }, []);
+  }, [settings.cacheLimitMb]);
 
   const startDownload = useCallback(async (url: string) => {
     const checked = inspectDownloadUrl(url);
@@ -593,6 +698,57 @@ export default function HomeScreen() {
   const bottomInset = Platform.OS === "web" ? 8 : Math.max(insets.bottom, 4);
 
   const themeBg = settings.themeSync && siteTheme ? siteTheme : C.bg;
+
+  const unlockWithPassword = async () => {
+    const ok = await verifyPassword(lockInput);
+    if (!ok) {
+      setLockError("Incorrect password");
+      return;
+    }
+    await markSessionUnlocked();
+    setLocked(false);
+    setLockInput("");
+    setLockError("");
+  };
+
+  const unlockWithBiometric = async () => {
+    if (!settings.biometricUnlock) {
+      setLockError("Biometric unlock is disabled in settings.");
+      return;
+    }
+    const result = await tryBiometricUnlock();
+    if (result.ok) {
+      await markSessionUnlocked();
+      setLocked(false);
+      setLockError("");
+      return;
+    }
+    setLockError(result.message || "Biometric unlock failed. Use password.");
+  };
+
+  const saveNewPassword = async () => {
+    if (setupPass1.length < 4) {
+      Alert.alert("Too short", "Use at least 4 characters.");
+      return;
+    }
+    if (setupPass1 !== setupPass2) {
+      Alert.alert("Mismatch", "Passwords do not match.");
+      return;
+    }
+    try {
+      await setPassword(setupPass1);
+      setPasswordExists(true);
+      updateSettings({ appLockEnabled: true });
+      await markSessionUnlocked();
+      setSetupPassVisible(false);
+      setSetupPass1("");
+      setSetupPass2("");
+      Alert.alert("Lock enabled", "Password lock is active. Biometric works when enrolled on this device.");
+    } catch (e: any) {
+      Alert.alert("Could not set password", e?.message || "Unknown error");
+    }
+  };
+
 
   return (
       <SafeAreaView style={[styles.screen, { backgroundColor: themeBg }]} edges={immersive ? [] : ["top", "left", "right"]}>
@@ -810,6 +966,20 @@ export default function HomeScreen() {
                 notificationLabel={permissionLabel}
                 notificationGranted={permissionState === "granted"}
                 onRequestNotifications={requestNotifications}
+                hasPassword={passwordExists}
+                onSetupPassword={() => { setSetupPass1(""); setSetupPass2(""); setSetupPassVisible(true); }}
+                onClearPassword={() => {
+                  Alert.alert("Remove password lock?", "You will no longer need a password to open the app.", [
+                    { text: "Cancel", style: "cancel" },
+                    { text: "Remove", style: "destructive", onPress: () => {
+                      void clearPassword().then(() => {
+                        setPasswordExists(false);
+                        updateSettings({ appLockEnabled: false });
+                        setLocked(false);
+                      });
+                    }},
+                  ]);
+                }}
               />
               <Text style={styles.settingsGroupTitle}>WEBSITE DATA</Text>
               <View style={styles.settingCard}>
@@ -886,7 +1056,44 @@ export default function HomeScreen() {
               <Pressable onPress={() => browserRef.current?.requestAccount()} style={styles.secondaryAction}>
                 <AppIcon name="refresh" size={15} color={C.blueSoft} /><Text style={styles.secondaryActionText}>Refresh</Text>
               </Pressable>
-              <Text style={styles.accountFootnote}>Values are read from the website's own storage on this device. Tokens, passwords and session keys are never read or shown.</Text>
+              <Text style={styles.settingsGroupTitle}>HISTORY & DATA</Text>
+              <Text style={styles.settingDescription}>Recent downloads ({history.length}). Non-secret website data can be exported or imported on this device only.</Text>
+              {history.slice(0, 8).map((h) => (
+                <View key={h.id} style={styles.accountCard}>
+                  <View style={styles.settingTextWrap}>
+                    <Text style={styles.settingTitle}>{h.name}</Text>
+                    <Text style={styles.settingDescription}>{h.status} · {(h.size / 1048576).toFixed(2)} MB · {new Date(h.at).toLocaleString()}</Text>
+                  </View>
+                </View>
+              ))}
+              <Pressable onPress={() => browserRef.current?.exportData()} style={styles.primaryAction}>
+                <AppIcon name="download" size={17} color={C.white} /><Text style={styles.primaryActionText}>Export website data (encrypted local)</Text>
+              </Pressable>
+              <Pressable onPress={() => {
+                void (async () => {
+                  try {
+                    const raw = await AsyncStorage.getItem("geocentrix.export.backup.v1");
+                    if (!raw) { Alert.alert("No backup", "Export data first from this or another session on this device."); return; }
+                    browserRef.current?.importData(raw);
+                  } catch {
+                    Alert.alert("Import failed", "Could not read the local backup.");
+                  }
+                })();
+              }} style={styles.secondaryAction}>
+                <AppIcon name="refresh" size={15} color={C.blueSoft} /><Text style={styles.secondaryActionText}>Import last backup</Text>
+              </Pressable>
+              <Pressable onPress={() => {
+                Alert.alert("Clear download history?", "This only clears the in-app download list.", [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Clear", style: "destructive", onPress: () => {
+                    setHistory([]);
+                    void AsyncStorage.removeItem("geocentrix.downloads.v6");
+                  }},
+                ]);
+              }} style={styles.secondaryAction}>
+                <AppIcon name="info" size={15} color={C.blueSoft} /><Text style={styles.secondaryActionText}>Clear download history</Text>
+              </Pressable>
+              <Text style={styles.accountFootnote}>Values are read from the website's own storage on this device. Tokens, passwords and session keys are never read or shown. Export skips secrets.</Text>
             </ScrollView>
           )}
         </SafeAreaView>
@@ -925,6 +1132,64 @@ export default function HomeScreen() {
           </View>
         </View>
       </Modal>
+      <Modal visible={lockReady && locked} animationType="fade" onRequestClose={() => {}}>
+        <View style={{ flex: 1, backgroundColor: "#05070D", justifyContent: "center", padding: 24 }}>
+          <View style={{ backgroundColor: C.panel, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 20 }}>
+            <Text style={{ color: C.white, fontSize: 18, fontWeight: "900", textAlign: "center" }}>GEOCENTRIX-LK locked</Text>
+            <Text style={{ color: C.muted, fontSize: 11, textAlign: "center", marginTop: 8, lineHeight: 16 }}>
+              Enter your app password or use biometric unlock to continue.
+            </Text>
+            <TextInput
+              value={lockInput}
+              onChangeText={(v) => { setLockInput(v); setLockError(""); }}
+              secureTextEntry
+              placeholder="Password"
+              placeholderTextColor={C.dim}
+              style={{ marginTop: 18, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: C.white, backgroundColor: "#0A1220" }}
+              onSubmitEditing={() => void unlockWithPassword()}
+            />
+            {lockError ? <Text style={{ color: C.red, marginTop: 8, fontSize: 11 }}>{lockError}</Text> : null}
+            <Pressable onPress={() => void unlockWithPassword()} style={[styles.primaryAction, { marginTop: 14 }]}>
+              <Text style={styles.primaryActionText}>Unlock</Text>
+            </Pressable>
+            {settings.biometricUnlock ? (
+              <Pressable onPress={() => void unlockWithBiometric()} style={[styles.secondaryAction, { justifyContent: "center", marginTop: 6 }]}>
+                <Text style={styles.secondaryActionText}>Use biometric</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={setupPassVisible} transparent animationType="fade" onRequestClose={() => setSetupPassVisible(false)}>
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.78)", justifyContent: "center", padding: 22 }}>
+          <View style={{ backgroundColor: C.panel, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 18 }}>
+            <Text style={{ color: C.white, fontSize: 16, fontWeight: "800" }}>Set app lock password</Text>
+            <Text style={{ color: C.muted, fontSize: 10, marginTop: 8, lineHeight: 15 }}>Stored as a one-way hash on this device only. Minimum 4 characters.</Text>
+            <TextInput
+              value={setupPass1}
+              onChangeText={setSetupPass1}
+              secureTextEntry
+              placeholder="New password"
+              placeholderTextColor={C.dim}
+              style={{ marginTop: 14, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: C.white }}
+            />
+            <TextInput
+              value={setupPass2}
+              onChangeText={setSetupPass2}
+              secureTextEntry
+              placeholder="Confirm password"
+              placeholderTextColor={C.dim}
+              style={{ marginTop: 10, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: C.white }}
+            />
+            <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 16 }}>
+              <Pressable onPress={() => setSetupPassVisible(false)} style={styles.closeAppButton}><Text style={styles.closeAppText}>Cancel</Text></Pressable>
+              <Pressable onPress={() => void saveNewPassword()} style={styles.retryButton}><Text style={styles.retryText}>Save</Text></Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {splashVisible ? (
         <View style={styles.splashOverlay}>
           <View style={styles.splashCard}>
