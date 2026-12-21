@@ -12,9 +12,13 @@ export type SiteMessage =
   | { type: "fs"; on: boolean }
   | { type: "rotate" }
   | { type: "brightness"; value: number }
-  | { type: "media"; playing: boolean; title?: string; kind?: string; ended?: boolean }
+  | { type: "deviceVolume"; delta: number }
+  | { type: "pip" }
+  | { type: "media"; playing: boolean; title?: string; kind?: string; ended?: boolean; current?: number; duration?: number; rate?: number; muted?: boolean }
   | { type: "theme"; color: string }
-  | { type: "account"; host: string; items: { k: string; v: string }[] };
+  | { type: "account"; host: string; items: { k: string; v: string }[] }
+  | { type: "exportData"; payload: unknown }
+  | { type: "importData"; ok: boolean };
 
 export type BrowserHandle = {
   goBack: () => void;
@@ -27,6 +31,8 @@ export type BrowserHandle = {
   setBackground: (isBackground: boolean) => void;
   setBrightnessValue: (value: number) => void;
   requestAccount: () => void;
+  exportData: () => void;
+  importData: (json: string) => void;
 };
 
 type Props = {
@@ -78,6 +84,8 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
     setBackground: (isBackground) => run(`window.__gxBg&&window.__gxBg(${isBackground ? "true" : "false"})`),
     setBrightnessValue: (value) => run(`window.__gxBr&&window.__gxBr(${Number(value) || 0.5})`),
     requestAccount: () => run("window.__gxAccount&&window.__gxAccount()"),
+    exportData: () => run("window.__gxExportData&&window.__gxExportData()"),
+    importData: (json) => run(`window.__gxImportData&&window.__gxImportData(${JSON.stringify(json)})`),
   }), []);
 
   const { uri, onLoadStart } = props;

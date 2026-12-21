@@ -79,4 +79,4 @@ export const AI_HELPERS = ["ChatGPT", "Claude", "Grok", "Manus", "DeepSeek", "Ge
 export const CONTRIBUTORS = ["Local Lion Gaming", "Story Mix LK", "Flame Community", "Flame Gaming"];
 export const PARTNERS = ["Flame Gaming", "Story Mix LK", "Local Lion Gaming", "Saviya G", "Devil Man", "Pyro Streaming", "Senuwa G"];
 
-export const APP_VERSION = "1.4.0";
+export const APP_VERSION = "1.5.0";
