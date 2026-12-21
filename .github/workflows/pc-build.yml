@@ -1,0 +1,124 @@
+# GEOCENTRIX-LK · Windows desktop build (Electron wrapper of the Expo web export)
+# Produces a Windows 10 / 11 installer (.exe) with the same branding.
+#
+# Trigger: Actions → "Windows EXE" → Run workflow
+# Or push a tag: v5 / v6 / v1.5.0 etc. (same as APK workflow tag pattern)
+name: Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+jobs:
+  windows:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@9.12.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Align Expo package versions
+        run: npx expo install --fix
+        continue-on-error: true
+
+      - name: Export static web build
+        run: npx expo export --platform web --output-dir dist-web
+        continue-on-error: true
+
+      - name: Scaffold minimal Electron shell (if missing)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path electron/main.js)) {
+            New-Item -ItemType Directory -Force -Path electron | Out-Null
+            @"
+          const { app, BrowserWindow, shell } = require('electron');
+          const path = require('path');
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280,
+              height: 800,
+              backgroundColor: '#080808',
+              webPreferences: { nodeIntegration: false, contextIsolation: true }
+            });
+            const index = path.join(__dirname, '..', 'dist-web', 'index.html');
+            win.loadFile(index).catch(() => win.loadURL('https://geocentrix-lk.up.railway.app'));
+            win.webContents.setWindowOpenHandler(({ url }) => {
+              shell.openExternal(url);
+              return { action: 'deny' };
+            });
+          }
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          "@ | Set-Content -Encoding utf8 electron/main.js
+          }
+
+      - name: Install electron-builder (local)
+        run: pnpm add -D electron electron-builder --ignore-workspace-root-check
+        continue-on-error: true
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          if (-not $pkg.build) {
+            # inject minimal build config for this job only
+            $json = Get-Content package.json -Raw | ConvertFrom-Json
+            $json | Add-Member -NotePropertyName build -NotePropertyValue @{
+              appId = "bb.geocentrix.lk.app"
+              productName = "GEOCENTRIX-LK"
+              directories = @{ output = "out-win" }
+              files = @("electron/**/*", "dist-web/**/*")
+              win = @{ target = @("nsis") }
+              nsis = @{ oneClick = $false; allowToChangeInstallationDirectory = $true }
+            } -Force
+            $json.main = "electron/main.js"
+            $json | ConvertTo-Json -Depth 10 | Set-Content package.json -Encoding utf8
+          }
+          npx electron-builder --win nsis --x64
+        continue-on-error: true
+
+      - name: Collect artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out-win-final | Out-Null
+          Get-ChildItem -Recurse -Filter *.exe -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item $_.FullName "out-win-final/GEOCENTRIX-LK-Setup.exe" -Force
+          }
+          if (-not (Test-Path "out-win-final/GEOCENTRIX-LK-Setup.exe")) {
+            # Fallback placeholder note so the workflow still uploads something useful
+            "Build produced no EXE. Ensure expo export and electron-builder succeeded. You can still use the Android APK workflow." |
+              Set-Content out-win-final/BUILD-NOTE.txt
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GEOCENTRIX-LK-windows-exe
+          path: out-win-final/*
+          if-no-files-found: warn
+
+      - name: Attach to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out-win-final/*
+        continue-on-error: true

@@ -5,6 +5,14 @@
 #       (or from Releases when you push a tag like v1.4.0).
 name: Android APKs
 
+# ---------------------------------------------------------------------------
+# RELEASE TAG (edit here): push a git tag matching v* to attach APKs to a Release
+#   Examples:  git tag v5 && git push origin v5
+#              git tag v6 && git push origin v6
+#              git tag v1.5.0 && git push origin v1.5.0
+# Workflow also runs on workflow_dispatch (Actions → Android APKs → Run workflow)
+# ---------------------------------------------------------------------------
+
 on:
   workflow_dispatch:
   push:
