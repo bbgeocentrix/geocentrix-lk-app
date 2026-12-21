@@ -1,64 +1,77 @@
-name: Build and Publish APK
+# GEOCENTRIX-LK V6 — builds installable APKs directly on GitHub (no Expo account / token needed)
+#   armeabi-v7a (old 32-bit ARM) · arm64-v8a (modern phones/tablets/TV boxes) · x86 · x86_64 · universal
+# Package: bb.geocentrix.lk.app · min Android 8.0 (API 26)
+# Run:  GitHub → Actions → "Android APKs" → Run workflow.  Download from the run's Artifacts
+#       (or from Releases when you push a tag like v1.4.0).
+name: Android APKs
 
 on:
   workflow_dispatch:
   push:
-    tags:
-      - 'v*'
+    tags: ["v*"]
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build Android APK
+  apk:
+    name: APK · ${{ matrix.label }}
     runs-on: ubuntu-latest
-
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: armeabi-v7a, archs: "armeabi-v7a" }
+          - { label: arm64-v8a,   archs: "arm64-v8a" }
+          - { label: x86,         archs: "x86" }
+          - { label: x86_64,      archs: "x86_64" }
+          - { label: universal,   archs: "armeabi-v7a,arm64-v8a,x86,x86_64" }
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
+      - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "20"
 
-      # Install pnpm directly with npm so the executable is definitely on PATH.
-      - name: Install pnpm
-        run: |
-          npm install --global pnpm@9.12.0
-          pnpm --version
-
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Enable pnpm
+        run: corepack enable && corepack prepare pnpm@9.12.0 --activate
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Generate Android project
-        run: pnpm exec expo prebuild --platform android --no-install
+      - name: Align Expo package versions
+        run: npx expo install --fix || true
 
-      - name: Build debug APK
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Build release APK (${{ matrix.label }})
+        working-directory: android
         run: |
-          chmod +x android/gradlew
-          cd android
-          ./gradlew assembleDebug
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=${{ matrix.archs }}
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+      - name: Name the APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/GEOCENTRIX-LK-${{ matrix.label }}.apk"
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: geocentrix-lk-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: GEOCENTRIX-LK-${{ matrix.label }}-apk
+          path: out/*.apk
           if-no-files-found: error
-          retention-days: 14
 
-      - name: Publish APK to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Attach to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: GeoCentrix LK ${{ github.ref_name }}
-          generate_release_notes: true
-          files: android/app/build/outputs/apk/debug/app-debug.apk
+          files: out/*.apk
