@@ -51,6 +51,15 @@ jobs:
               exit 1
             fi
           done
+      - name: Remove misplaced Expo config from route directory
+        run: |
+          # Expo app.config.ts belongs beside package.json, not inside app/.
+          # The workflow already verifies that the correct root app.config.ts exists.
+          misplaced='app/(tabs)/app.config.ts'
+          if [ -f "$misplaced" ]; then
+            echo "::notice::Removing misplaced $misplaced; root app.config.ts will be used."
+            rm -- "$misplaced"
+          fi
       - name: Install dependencies
         run: |
           {
