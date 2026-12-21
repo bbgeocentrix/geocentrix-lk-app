@@ -14,6 +14,10 @@ permissions:
 env:
   RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v6' }}
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   apk:
     name: APK ${{ matrix.label }}
@@ -38,20 +42,34 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: Check project files
+        run: |
+          for f in package.json app.config.ts assets/images/icon.png; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is not at the repository root"
+              ls -a
+              exit 1
+            fi
+          done
       - name: Install dependencies
         run: |
-          corepack enable
-          corepack prepare pnpm@9.12.0 --activate
-          pnpm install --no-frozen-lockfile
-      - name: Align Expo package versions
-        run: npx expo install --fix || true
+          {
+            # flat node_modules, even if .npmrc was not uploaded
+            printf '\nnode-linker=hoisted\n' >> .npmrc
+            corepack enable
+            corepack prepare pnpm@9.12.0 --activate
+            pnpm install --no-frozen-lockfile
+          } 2>&1 | tee -a build.log
       - name: Generate Android project
-        run: npx expo prebuild --platform android --clean --no-install
+        run: |
+          npx expo prebuild --platform android --clean --no-install 2>&1 | tee -a build.log
+          # code shrinking (R8) is on by default since SDK 58: turn it off
+          printf '\nandroid.enableMinifyInReleaseBuilds=false\n' >> android/gradle.properties
       - name: Build release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=${{ matrix.archs }} "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+          ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=${{ matrix.archs }} "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" 2>&1 | tee -a ../build.log
       - name: Name the APK
         run: |
           mkdir -p out
@@ -61,10 +79,22 @@ jobs:
           name: apk-${{ matrix.label }}
           path: out/*.apk
           if-no-files-found: error
+      - name: Show error on the Summary page
+        if: failure()
+        run: |
+          {
+            echo "### APK ${{ matrix.label }} failed"
+            echo '```'
+            grep -A 12 "What went wrong" build.log | head -n 40 || true
+            grep -E "ERR_PNPM|npm error|^e: |error:|Error:|Unable to resolve|Cannot find" build.log | head -n 25 || true
+            echo "--- last lines ---"
+            tail -n 25 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
-  web:
-    name: Web export (for EXE)
-    runs-on: ubuntu-latest
+  exe:
+    name: Windows EXE
+    runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -72,42 +102,9 @@ jobs:
         with:
           node-version: "22"
           package-manager-cache: false
-      - name: Install dependencies
+      - name: Create desktop app
         run: |
-          corepack enable
-          corepack prepare pnpm@9.12.0 --activate
-          pnpm install --no-frozen-lockfile
-      - name: Align Expo package versions
-        run: npx expo install --fix || true
-      - name: Export web build (single page)
-        run: |
-          sed -i 's/output: "static"/output: "single"/' app.config.ts
-          npx expo export --platform web --output-dir dist-web
-          test -f dist-web/index.html
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web
-          path: dist-web
-          if-no-files-found: error
-
-  exe:
-    name: Windows EXE
-    needs: web
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-          package-manager-cache: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: web
-          path: desktop/web
-      - name: Create Electron app
-        shell: bash
-        run: |
+          mkdir -p desktop
           cp assets/images/icon.png desktop/icon.png
           cat > desktop/package.json <<'JSON'
           {
@@ -121,7 +118,7 @@ jobs:
               "appId": "bb.geocentrix.lk.app",
               "productName": "GEOCENTRIX-LK",
               "directories": { "output": "out" },
-              "files": ["main.js", "web/**/*"],
+              "files": ["main.js", "offline.html"],
               "win": { "target": "nsis", "icon": "icon.png" },
               "nsis": {
                 "oneClick": false,
@@ -133,47 +130,55 @@ jobs:
           JSON
           cat > desktop/main.js <<'JS'
           const { app, BrowserWindow, shell } = require("electron");
-          const http = require("http");
-          const fs = require("fs");
-          const path = require("path");
-          const root = path.join(__dirname, "web");
-          const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
-            ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg",
-            ".svg": "image/svg+xml", ".ico": "image/x-icon", ".ttf": "font/ttf", ".woff2": "font/woff2" };
-          const server = http.createServer((req, res) => {
-            let file = path.join(root, decodeURIComponent(req.url.split("?")[0]));
-            if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
-              file = path.join(root, "index.html");
-            }
-            res.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
-            res.end(fs.readFileSync(file));
-          });
+          const SITE = "https://geocentrix-lk.up.railway.app";
           function createWindow() {
             const win = new BrowserWindow({ width: 1280, height: 800, backgroundColor: "#080808", autoHideMenuBar: true });
             win.webContents.setWindowOpenHandler(({ url }) => {
               if (url.startsWith("https://")) shell.openExternal(url);
               return { action: "deny" };
             });
-            win.loadURL("http://127.0.0.1:" + server.address().port + "/");
+            win.webContents.on("did-fail-load", (event, code, description, url, isMainFrame) => {
+              if (isMainFrame && code !== -3) win.loadFile("offline.html");
+            });
+            win.loadURL(SITE);
           }
-          if (!app.requestSingleInstanceLock()) app.quit();
-          else app.whenReady().then(() => server.listen(47821, "127.0.0.1", createWindow));
+          app.whenReady().then(createWindow);
           app.on("window-all-closed", () => app.quit());
           JS
+          cat > desktop/offline.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8">
+          <body style="background:#080808;color:#fff;font-family:sans-serif;text-align:center;padding-top:20vh">
+          <h2>No connection</h2>
+          <a href="https://geocentrix-lk.up.railway.app" style="color:#6ea0ff">Try again</a>
+          </body>
+          HTML
       - name: Build installer
         working-directory: desktop
         run: |
-          npm install
-          npx electron-builder --win --x64 --publish never
+          {
+            npm install
+            npx electron-builder --win --x64 --publish never
+          } 2>&1 | tee ../build.log
       - uses: actions/upload-artifact@v4
         with:
           name: windows-exe
           path: desktop/out/GEOCENTRIX-LK-Setup.exe
           if-no-files-found: error
+      - name: Show error on the Summary page
+        if: failure()
+        run: |
+          {
+            echo "### Windows EXE failed"
+            echo '```'
+            tail -n 40 build.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   release:
     name: Publish Release
     needs: [apk, exe]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
