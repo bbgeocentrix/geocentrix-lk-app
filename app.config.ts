@@ -55,7 +55,7 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.4.0",
+  version: "1.5.0",
   extra: publicRuntime,
   orientation: "default",
   icon: "./assets/images/icon.png",
@@ -91,6 +91,9 @@ const config: ExpoConfig = {
       "CHANGE_NETWORK_STATE",
       "VIBRATE",
       "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+      "USE_BIOMETRIC",
+      "USE_FINGERPRINT",
+      "RECEIVE_BOOT_COMPLETED",
     ],
     intentFilters: [
       {

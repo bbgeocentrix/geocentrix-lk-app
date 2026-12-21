@@ -1,27 +1,82 @@
-GEOCENTRIX-LK · V6 update package · app version 1.4.0
-=====================================================
-Package: bb.geocentrix.lk.app   Scheme: geocentrixlk   Site: https://geocentrix-lk.up.railway.app
-Base: GEOCENTRIX-LK-V5-code-1.zip (structure unchanged, missing parts added)
+GEOCENTRIX-LK  ·  V6.1 update package  ·  app version 1.5.0
+===========================================================
 
-NEW FILES
-  lib/gx-settings.ts                       persisted settings
-  lib/notify.ts                            channels, download + player notifications
-  components/geocentrix/media-injection.ts custom fullscreen player, gestures, media state, theme, account
-  components/geocentrix/settings-extra.tsx new settings groups + permissions
-  plugins/with-android-extras.js           TV / PiP / tablet manifest plugin
-  scripts/build-apks.sh                    local build of all APKs
-  docs/GEOCENTRIX-LK-V6-UPDATE.md          full change list + honest limits
+PACKAGE NAME
+  bb.geocentrix.lk.app
+  Scheme: geocentrixlk
+  Site: https://geocentrix-lk.up.railway.app
 
-CHANGED FILES
-  app/(tabs)/index.tsx                     fullscreen handling, back button toast, settings, download history,
-                                           theme sync, account info, compact header
-  components/geocentrix/site-browser.tsx   message bridge + live settings
-  components/geocentrix/download-policy.ts (+ test) wider allow-list, apk warning
-  components/geocentrix/catalog.ts         APP_VERSION 1.4.0
-  app.config.ts                            version, permissions, plugin
-  package.json                             + expo-file-system, expo-brightness, expo-navigation-bar, expo-intent-launcher
-  .github/workflows/android-build.yml      builds armv7 / arm64 / x86 / x86_64 / universal APKs on GitHub
-  README.md                                GitHub build guide
+Base: previous V6 (1.4.0) structure kept; features extended.
+
+ADD / CHANGE / FIX (user request map)
+-------------------------------------
+@ Privacy & Security settings
+  - App lock password (hashed on device)
+  - Device lock protection (re-lock when app backgrounds)
+  - Biometric unlock (optional; expo-local-authentication)
+  - Lock screen shown after launch until authorized
+
+@ Custom player
+  - More controls: mute, speed, ±10s, seek, PiP button
+  - PiP icon path for document PiP + video.requestPictureInPicture + native fallback
+  - Volume gesture posts deviceVolume to app (sync intent with system volume keys)
+  - Stronger background auto-stop prevention
+
+@ Profile (top-right account)
+  - History list, export / import non-secret site data (encrypted local backup)
+  - Clear download history
+  - Account info from website storage (secrets skipped)
+
+@ Player notification
+  - Title + playing state + progress time when available
+  - Play/Pause + Stop actions
+
+@ Video / audio when minimised
+  - Auto PiP attempt + notification player path
+  - Background play flag hides page "hidden" state and undoes forced pause
+
+@ Settings → history & cache size limit
+  - 50 MB / 100 MB / 200 MB / 500 MB / 1 GB / No limit
+  - Auto-trim oldest download history; clear cache when over limit
+
+@ Back button
+  - Double-press within 2s → Exit dialog (Cancel | Exit)
+  - Exit clears cache + history then closes app
+
+@ Official GEOCENTRIX-LK links
+  - Hosts geocentrix-lk.up.railway.app / geocentrix.lk stay in WebView
+  - geocentrixlk: / intent: handled via Linking / IntentLauncher
+
+@ Extra permissions
+  - USE_BIOMETRIC, USE_FINGERPRINT, RECEIVE_BOOT_COMPLETED
+  - Existing network / notification / media FGS / battery optimisations kept
+
+@ Version
+  - App 1.5.0 (V6.1 line)
+
+NEW / UPDATED FILES
+  lib/app-lock.ts
+  lib/gx-settings.ts
+  components/geocentrix/media-injection.ts
+  components/geocentrix/settings-extra.tsx
+  components/geocentrix/site-browser.tsx
+  lib/notify.ts
+  app/(tabs)/index.tsx
+  app.config.ts
+  package.json
+  components/geocentrix/catalog.ts
+  .github/workflows/android-build.yml
+  .github/workflows/pc-build.yml
+  README.md
+  docs/GEOCENTRIX-LK-V6-UPDATE.md
 
 BUILD
-  Push to GitHub -> Actions -> "Android APKs" -> Run workflow -> download from Artifacts.
+  Android: push tag v6 (or Actions → Android APKs → Run workflow)
+           artifacts: armv7 / arm64 / x86 / x86_64 / universal
+  Windows: Actions → Windows EXE → Run workflow  (pc-build.yml)
+
+Honest limits
+  - System volume from the WebView cannot be set without a native audio module;
+    the gesture shows feedback; hardware volume keys remain the reliable control.
+  - Biometric requires the optional package and an enrolled fingerprint/face.
+  - Windows EXE depends on a successful web export + electron-builder on the runner.
