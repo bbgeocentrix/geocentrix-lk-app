@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+env:
+  # run JavaScript-based actions on Node 24 (silences the Node 20 deprecation warning)
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   apk:
     name: APK · ${{ matrix.label }}
@@ -28,13 +32,13 @@ jobs:
           - { label: x86_64,      archs: "x86_64" }
           - { label: universal,   archs: "armeabi-v7a,arm64-v8a,x86,x86_64" }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: "20"
+          node-version: "22"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
