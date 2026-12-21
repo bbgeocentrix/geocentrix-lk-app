@@ -1,121 +1,53 @@
-# GEOCENTRIX-LK companion app (Expo)
+# GEOCENTRIX-LK companion app (Expo / React Native)
 
 Android shell for **https://geocentrix-lk.up.railway.app**
 
 | | |
 |--|--|
-| **Version** | 1.3.0 (V5) |
+| **Version** | 1.4.0 (V6) |
 | **Package** | `bb.geocentrix.lk.app` |
 | **Scheme** | `geocentrixlk` |
 | **Owner** | BIG BOSS |
+| **Android** | 8.0+ (API 26) · phones, tablets, Android TV, Chromebook / PC Android runtimes |
 
-## EAS dependency installation
+## Build the APKs on GitHub (recommended — no Expo account needed)
 
-The project uses **pnpm 9.12.0** (`packageManager` in `package.json`). The EAS
-profiles enable Corepack and pin pnpm 9.12.0. `pnpm-lock.yaml` is included so EAS
-detects pnpm instead of falling back to Yarn Classic. The first EAS install is
-temporarily allowed to refresh this starter lockfile because the source archive
-did not include a complete dependency lock.
+1. Create a GitHub repository and push this whole folder to the `main` branch.
+2. Open the repo → **Actions** → **Android APKs** → **Run workflow**.
+3. Wait for the 5 jobs (about 15–30 minutes). Open the finished run → **Artifacts** and download:
 
-For reproducible local and cloud builds, generate the complete lockfile from the
-project root and commit the resulting `pnpm-lock.yaml`:
+| File | Use it on |
+|------|-----------|
+| `GEOCENTRIX-LK-armeabi-v7a.apk` | old 32-bit ARM phones/tablets/TV boxes |
+| `GEOCENTRIX-LK-arm64-v8a.apk` | almost all modern phones, tablets, TV boxes |
+| `GEOCENTRIX-LK-x86.apk` | x86 emulators, some Intel Android devices |
+| `GEOCENTRIX-LK-x86_64.apk` | 64-bit x86 emulators, PC Android runtimes (BlueStacks, WSA-style) |
+| `GEOCENTRIX-LK-universal.apk` | one file that contains every ABI (largest) |
 
-```bash
-corepack enable
-corepack pnpm@9.12.0 install
-```
+4. To publish files on a **GitHub Release**, push a tag: `git tag v1.4.0 && git push origin v1.4.0` — the APKs are attached automatically.
 
-After committing the complete lockfile, remove `EAS_NO_FROZEN_LOCKFILE` from
-the `development`, `preview`, and `production` profile environments in `eas.json`
-to restore frozen-lockfile installs.
+The APKs are signed with the auto-generated debug key, so they install directly (enable "Install unknown apps"). For Play Store or updates-over-updates use your own keystore (keep the same one every time).
 
-## Local development
+## Build locally
+
+Needs Node 20+, pnpm, JDK 17, Android SDK:
 
 ```bash
 pnpm install
-pnpm dev
-pnpm android
-pnpm check
-pnpm test
+bash scripts/build-apks.sh      # writes ./apk-out/*.apk
 ```
 
-## GitHub Actions → multi-ABI Android APK
+Dev server: `pnpm dev`, run on a device: `pnpm android`, checks: `pnpm check`, `pnpm test`.
 
-Workflow: `.github/workflows/android-build.yml`
+## Other build paths
 
-1. Push this repo to GitHub.
-2. [expo.dev](https://expo.dev) → project with package **`bb.geocentrix.lk.app`**.
-3. Create access token → GitHub secret **`EXPO_TOKEN`**.
-4. Run **Actions → Android multi-ABI APK**, or:
-
-```bash
-npm i -g eas-cli
-eas login
-eas build:configure
-eas build -p android --profile preview
-```
-
-### Expected APK outputs
-
-| File (typical) | Target |
-|----------------|--------|
-| `*-armeabi-v7a-*.apk` | Older / 32-bit ARM phones |
-| `*-arm64-v8a-*.apk` | Modern phones, tablets, many Android TV boxes |
-| `*-x86-*.apk` / `*-x86_64-*.apk` | Emulators / some PC Android |
-| Universal (optional) | Single fat APK with all ABIs |
-
-`app.config.ts` sets **minSdk 26** (Android 8.0+) and those ABIs.
-
-### Not built here
-
-`.ipa`, `.exe`, `.dmg`, `.AppImage`, Tizen `.wgt`, webOS `.ipk` need separate native projects and signing. iOS can be added later with an EAS iOS profile and Apple certificates only.
+- **EAS (optional):** `.eas/workflows/*.yml` and `eas.json` still work (`eas build -p android --profile preview`).
+- **Windows PC:** install the `x86_64` or `universal` APK in an Android runtime. A native `.exe` / `.dmg` / `.ipa` is a different toolchain and is not produced by this project.
 
 ## Website hosting
 
-Embed only. Host the site on Railway, Vercel, Cloudflare Pages, or any free host with HTML/JS/Node/Python/Docker as you prefer.
+Embed only. The site can live on Railway, GitHub Pages, Vercel, Cloudflare Pages or any free host (HTML/JS/Node/Python/Docker).
 
-## V5 notes
+## What is new in V6
 
-- Package renamed to **`bb.geocentrix.lk.app`**
-- Back, downloads, PiP, orientation, video helpers, larger WebView — see `docs/GEOCENTRIX-LK-V5-UPDATE.md`
-
-## Security
-
-HTTPS trusted host, confirmed external links, download allowlist, private storage. Not antivirus.
-
-## EAS project linking (required before cloud builds)
-
-This repository uses a dynamic `app.config.ts`. Expo's `eas init` command creates or links the cloud project, but dynamic config files must be updated manually.
-
-1. From the repository root, authenticate with the Expo account that should own this app:
-
-   ```bash
-   npx --yes eas-cli@latest whoami
-   npx --yes eas-cli@latest login
-   ```
-
-   Skip `login` when `whoami` already shows the correct account.
-
-2. Create or link the EAS project:
-
-   ```bash
-   npx --yes eas-cli@latest init
-   ```
-
-   Select the correct Expo account. Reuse the existing `geocentrix-lk` project if one already exists; otherwise create it. Copy the UUID printed by the CLI.
-
-3. Open `app.config.ts` and replace `PASTE_EAS_PROJECT_ID_HERE` in the `easProjectId` constant with that exact UUID. Do not use a database, app, or GitHub ID. The UUID must be the EAS project ID.
-
-4. Verify that Expo resolves the project ID, then commit and push:
-
-   ```bash
-   npx --yes expo config --json
-   git add app.config.ts
-   git commit -m "Link app to EAS project"
-   git push
-   ```
-
-   In the resolved JSON, confirm `extra.eas.projectId` contains the UUID before starting the GitHub/EAS build again.
-
-Until the real UUID replaces the placeholder, the EAS project is not linked and cloud builds will continue to fail at project identification.
-
+See `docs/GEOCENTRIX-LK-V6-UPDATE.md` and `GEOCENTRIX-LK-V6-Update-Info.txt`.

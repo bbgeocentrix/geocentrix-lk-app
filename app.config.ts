@@ -22,17 +22,9 @@ const bundleId =
 // Deep-link scheme derived from package (stable, no manus timestamp)
 const schemeFromBundleId = "geocentrixlk";
 
-// Link this app to the EAS project created/selected by `eas init`.
-// Replace the placeholder with the UUID printed by EAS CLI before building.
-const easProjectId = "4a158914-f2c1-4fee-8607-dd41fd22017f";
-const hasValidEasProjectId =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    easProjectId,
-  );
-
 const env = {
   appName: "GEOCENTRIX-LK",
-  appSlug: "big-boss",
+  appSlug: "geocentrix-lk",
   logoUrl: "./assets/images/icon.png",
   scheme: schemeFromBundleId,
   iosBundleId: bundleId,
@@ -63,13 +55,8 @@ const publicRuntime = {
 const config: ExpoConfig = {
   name: env.appName,
   slug: env.appSlug,
-  version: "1.3.0",
-  extra: {
-    ...publicRuntime,
-    ...(hasValidEasProjectId
-      ? { eas: { projectId: easProjectId } }
-      : {}),
-  },
+  version: "1.4.0",
+  extra: publicRuntime,
   orientation: "default",
   icon: "./assets/images/icon.png",
   scheme: env.scheme,
@@ -91,7 +78,8 @@ const config: ExpoConfig = {
     },
     predictiveBackGestureEnabled: true,
     package: env.androidPackage,
-    // Standard network + notifications + wake lock. No phone-state / contacts / broad storage.
+    // Network + notifications + wake lock + media foreground service + battery-optimisation shortcut.
+    // No phone-state / contacts / broad storage (nothing in the app uses them).
     permissions: [
       "INTERNET",
       "ACCESS_NETWORK_STATE",
@@ -99,6 +87,10 @@ const config: ExpoConfig = {
       "WAKE_LOCK",
       "FOREGROUND_SERVICE",
       "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "ACCESS_WIFI_STATE",
+      "CHANGE_NETWORK_STATE",
+      "VIBRATE",
+      "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
     ],
     intentFilters: [
       {
@@ -122,6 +114,8 @@ const config: ExpoConfig = {
   plugins: [
     "expo-asset",
     "expo-router",
+    // V6: TV launcher, PiP activity flag, rotation/config-change handling
+    "./plugins/with-android-extras",
     [
       "expo-video",
       {

@@ -1,0 +1,27 @@
+GEOCENTRIX-LK · V6 update package · app version 1.4.0
+=====================================================
+Package: bb.geocentrix.lk.app   Scheme: geocentrixlk   Site: https://geocentrix-lk.up.railway.app
+Base: GEOCENTRIX-LK-V5-code-1.zip (structure unchanged, missing parts added)
+
+NEW FILES
+  lib/gx-settings.ts                       persisted settings
+  lib/notify.ts                            channels, download + player notifications
+  components/geocentrix/media-injection.ts custom fullscreen player, gestures, media state, theme, account
+  components/geocentrix/settings-extra.tsx new settings groups + permissions
+  plugins/with-android-extras.js           TV / PiP / tablet manifest plugin
+  scripts/build-apks.sh                    local build of all APKs
+  docs/GEOCENTRIX-LK-V6-UPDATE.md          full change list + honest limits
+
+CHANGED FILES
+  app/(tabs)/index.tsx                     fullscreen handling, back button toast, settings, download history,
+                                           theme sync, account info, compact header
+  components/geocentrix/site-browser.tsx   message bridge + live settings
+  components/geocentrix/download-policy.ts (+ test) wider allow-list, apk warning
+  components/geocentrix/catalog.ts         APP_VERSION 1.4.0
+  app.config.ts                            version, permissions, plugin
+  package.json                             + expo-file-system, expo-brightness, expo-navigation-bar, expo-intent-launcher
+  .github/workflows/android-build.yml      builds armv7 / arm64 / x86 / x86_64 / universal APKs on GitHub
+  README.md                                GitHub build guide
+
+BUILD
+  Push to GitHub -> Actions -> "Android APKs" -> Run workflow -> download from Artifacts.
