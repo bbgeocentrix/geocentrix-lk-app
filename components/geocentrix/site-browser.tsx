@@ -1,16 +1,34 @@
-import { createElement, forwardRef, useEffect, useImperativeHandle, useRef } from "react";
+import { createElement, forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { Platform, StyleSheet, View } from "react-native";
-import { WebView, type WebViewNavigation } from "react-native-webview";
+import { WebView, type WebViewMessageEvent, type WebViewNavigation } from "react-native-webview";
+
+import { buildInjection } from "@/components/geocentrix/media-injection";
+import type { GxSettings } from "@/lib/gx-settings";
 
 type NavigationState = { canGoBack: boolean; loading: boolean };
+
+/** Messages sent from the injected page script to the app. */
+export type SiteMessage =
+  | { type: "fs"; on: boolean }
+  | { type: "rotate" }
+  | { type: "brightness"; value: number }
+  | { type: "media"; playing: boolean; title?: string; kind?: string; ended?: boolean }
+  | { type: "theme"; color: string }
+  | { type: "account"; host: string; items: { k: string; v: string }[] };
+
 export type BrowserHandle = {
   goBack: () => void;
   reload: () => void;
   clearCache: () => void;
   clearHistory: () => void;
-  setAutoPip: (enabled: boolean) => void;
-  setVideoHelpers: (enabled: boolean) => void;
+  applySettings: (settings: GxSettings) => void;
+  exitFullscreen: () => void;
+  mediaCommand: (cmd: "toggle" | "play" | "pause" | "stop") => void;
+  setBackground: (isBackground: boolean) => void;
+  setBrightnessValue: (value: number) => void;
+  requestAccount: () => void;
 };
+
 type Props = {
   uri: string;
   onShouldStartLoad: (request: { url: string }) => boolean;
@@ -21,69 +39,19 @@ type Props = {
   onError: () => void;
   onHttpError: (statusCode: number) => void;
   onProgress: (progress: number) => void;
-  autoPipEnabled: boolean;
-  videoHelpersEnabled?: boolean;
+  onSiteMessage: (message: SiteMessage) => void;
+  settings: GxSettings;
 };
-
-/** Injected helpers for trusted site video elements only. Does not replace third-party players. */
-function buildMediaInjection(autoPip: boolean, videoHelpers: boolean) {
-  return `(function(){
-  'use strict';
-  window.__geocentrixAutoPip=${autoPip ? "true" : "false"};
-  window.__geocentrixVideoHelpers=${videoHelpers ? "true" : "false"};
-
-  function prepareMedia(){
-    document.querySelectorAll('video').forEach(function(video){
-      video.setAttribute('playsinline','');
-      video.setAttribute('webkit-playsinline','');
-      video.style.maxWidth='100%';
-      video.style.maxHeight='100%';
-      if(window.__geocentrixVideoHelpers && !video.__geocentrixBound){
-        video.__geocentrixBound=true;
-        // Double-tap left/right seek (~10s) when helpers are on
-        var lastTap=0, lastX=0;
-        video.addEventListener('touchend', function(ev){
-          if(!window.__geocentrixVideoHelpers) return;
-          var now=Date.now();
-          var t=ev.changedTouches&&ev.changedTouches[0];
-          if(!t) return;
-          if(now-lastTap<320 && Math.abs(t.clientX-lastX)<40){
-            var rect=video.getBoundingClientRect();
-            var mid=rect.left+rect.width/2;
-            try{
-              if(t.clientX<mid) video.currentTime=Math.max(0,(video.currentTime||0)-10);
-              else video.currentTime=Math.min(video.duration||1e9,(video.currentTime||0)+10);
-            }catch(e){}
-            lastTap=0;
-          } else {
-            lastTap=now; lastX=t.clientX;
-          }
-        }, {passive:true});
-      }
-    });
-  }
-  prepareMedia();
-  try { new MutationObserver(prepareMedia).observe(document.documentElement,{childList:true,subtree:true}); } catch(e) {}
-
-  document.addEventListener('visibilitychange',function(){
-    if(document.visibilityState!=='hidden'||!window.__geocentrixAutoPip)return;
-    var active=document.querySelector('video:not([paused])');
-    if(!active){
-      var videos=document.querySelectorAll('video');
-      for(var i=0;i<videos.length;i++){ if(!videos[i].paused){ active=videos[i]; break; } }
-    }
-    if(active&&document.pictureInPictureEnabled&&typeof active.requestPictureInPicture==='function'){
-      try{ var result=active.requestPictureInPicture(); if(result&&result.catch) result.catch(function(){}); }catch(e){}
-    }
-  });
-  true;
-})();`;
-}
 
 export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser(props, forwardedRef) {
   const webViewRef = useRef<WebView<object>>(null);
   const frameRef = useRef<any>(null);
-  const videoHelpers = props.videoHelpersEnabled !== false;
+  // Injection is built once per mount; later changes are pushed live with applySettings().
+  const initialInjection = useMemo(() => buildInjection(props.settings), []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = (js: string) => {
+    if (Platform.OS !== "web") webViewRef.current?.injectJavaScript(`try{${js}}catch(e){};true;`);
+  };
 
   useImperativeHandle(forwardedRef, () => ({
     goBack: () => {
@@ -99,16 +67,17 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
     clearHistory: () => {
       if (Platform.OS !== "web") webViewRef.current?.clearHistory?.();
     },
-    setAutoPip: (enabled) => {
-      if (Platform.OS !== "web") {
-        webViewRef.current?.injectJavaScript(`window.__geocentrixAutoPip=${enabled ? "true" : "false"};true;`);
-      }
+    applySettings: (s) => {
+      run(`window.__gxSet&&window.__gxSet(${JSON.stringify({
+        pip: s.autoPip, helpers: s.videoHelpers, tools: s.fullscreenTools, gb: s.gestureBrightness,
+        gv: s.gestureVolume, gs: s.gestureSeek, bg: s.backgroundPlay, media: s.mediaNotification, theme: s.themeSync,
+      })})`);
     },
-    setVideoHelpers: (enabled) => {
-      if (Platform.OS !== "web") {
-        webViewRef.current?.injectJavaScript(`window.__geocentrixVideoHelpers=${enabled ? "true" : "false"};true;`);
-      }
-    },
+    exitFullscreen: () => run("window.__gxExitFs&&window.__gxExitFs()"),
+    mediaCommand: (cmd) => run(`window.__gxMedia&&window.__gxMedia(${JSON.stringify(cmd)})`),
+    setBackground: (isBackground) => run(`window.__gxBg&&window.__gxBg(${isBackground ? "true" : "false"})`),
+    setBrightnessValue: (value) => run(`window.__gxBr&&window.__gxBr(${Number(value) || 0.5})`),
+    requestAccount: () => run("window.__gxAccount&&window.__gxAccount()"),
   }), []);
 
   const { uri, onLoadStart } = props;
@@ -141,12 +110,21 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
     props.onNavigationStateChange({ canGoBack: state.canGoBack, loading: state.loading });
   };
 
+  const onMessage = (event: WebViewMessageEvent) => {
+    try {
+      const data = JSON.parse(event.nativeEvent.data) as SiteMessage;
+      if (data && typeof data.type === "string") props.onSiteMessage(data);
+    } catch {
+      /* ignore messages that are not ours */
+    }
+  };
+
   return (
     <View style={styles.fill}>
       <WebView<object>
         ref={webViewRef}
         source={{ uri: props.uri }}
-        // Ultra-fast loading path: skip disk/http cache for fresh site content
+        // Fresh content on every load (no disk/http cache); cache is also cleared on app exit.
         cacheEnabled={false}
         cacheMode="LOAD_NO_CACHE"
         originWhitelist={["https://*", "about:blank"]}
@@ -158,6 +136,7 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
         onError={props.onError}
         onHttpError={(event: { nativeEvent: { statusCode: number } }) => props.onHttpError(event.nativeEvent.statusCode)}
         onLoadProgress={({ nativeEvent }: { nativeEvent: { progress: number } }) => props.onProgress(nativeEvent.progress)}
+        onMessage={onMessage}
         allowsBackForwardNavigationGestures
         javaScriptEnabled
         domStorageEnabled
@@ -166,12 +145,14 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
         allowFileAccessFromFileURLs={false}
         allowUniversalAccessFromFileURLs={false}
         allowsFullscreenVideo
+        allowsInlineMediaPlayback
         mediaPlaybackRequiresUserAction={false}
         javaScriptCanOpenWindowsAutomatically={false}
         setSupportMultipleWindows={false}
         thirdPartyCookiesEnabled={false}
         pullToRefreshEnabled
-        injectedJavaScriptBeforeContentLoaded={buildMediaInjection(props.autoPipEnabled, videoHelpers)}
+        overScrollMode="never"
+        injectedJavaScriptBeforeContentLoaded={initialInjection}
         style={styles.webview}
       />
     </View>
