@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Alert,
+  AppState,
   BackHandler,
   Image,
   Linking,
@@ -13,6 +14,7 @@ import {
   Switch,
   StyleSheet,
   Text,
+  ToastAndroid,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -22,9 +24,21 @@ import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { DownloadTask, File, Paths } from "expo-file-system";
 import * as ScreenOrientation from "expo-screen-orientation";
+import * as Brightness from "expo-brightness";
+import * as NavigationBar from "expo-navigation-bar";
 
 import { AppIcon } from "@/components/geocentrix/app-icon";
-import { SiteBrowser, type BrowserHandle } from "@/components/geocentrix/site-browser";
+import { SiteBrowser, type BrowserHandle, type SiteMessage } from "@/components/geocentrix/site-browser";
+import { ExtraSettings } from "@/components/geocentrix/settings-extra";
+import { DEFAULT_SETTINGS, loadSettings, saveSettings, type GxSettings } from "@/lib/gx-settings";
+import {
+  MEDIA_ACTION_STOP,
+  MEDIA_ACTION_TOGGLE,
+  clearMediaNotification,
+  setupNotifications,
+  showDownloadNotification,
+  showMediaNotification,
+} from "@/lib/notify";
 import { inspectDownloadUrl } from "@/components/geocentrix/download-policy";
 import {
   AI_HELPERS,
@@ -58,6 +72,7 @@ const C = {
 type Panel = "about" | "settings" | "account" | null;
 type PermissionState = "loading" | "granted" | "denied" | "undetermined" | "unavailable";
 type OrientationMode = "auto" | "portrait" | "landscape";
+type HistoryItem = { id: string; name: string; source: string; size: number; status: "complete" | "error" | "cancelled"; at: number };
 type DownloadInfo = { name: string; source: string; bytes: number; total: number; speed: number; status: "downloading" | "complete" | "error" | "cancelled"; error?: string };
 
 const currentSection = (id: SectionId) => SITE_SECTIONS.find((item) => item.id === id) ?? SITE_SECTIONS[0];
@@ -81,11 +96,19 @@ export default function HomeScreen() {
   const [downloadInfo, setDownloadInfo] = useState<DownloadInfo | null>(null);
   const [downloadVisible, setDownloadVisible] = useState(false);
   const [orientationMode, setOrientationMode] = useState<OrientationMode>("auto");
-  const [autoPipEnabled, setAutoPipEnabled] = useState(false);
-  const [videoHelpersEnabled, setVideoHelpersEnabled] = useState(true);
+  const [settings, setSettings] = useState<GxSettings>(DEFAULT_SETTINGS);
+  const [settingsReady, setSettingsReady] = useState(false);
+  const [immersive, setImmersive] = useState(false);
+  const [siteTheme, setSiteTheme] = useState<string | null>(null);
+  const [accountItems, setAccountItems] = useState<{ k: string; v: string }[] | null>(null);
+  const [history, setHistory] = useState<HistoryItem[]>([]);
+  const fsOrientation = useRef<"sensor" | "landscape" | "portrait">("sensor");
+  const orientationModeRef = useRef<OrientationMode>("auto");
+  const immersiveRef = useRef(false);
   const downloadTaskRef = useRef<DownloadTask | null>(null);
   const downloadSpeedRef = useRef({ at: 0, bytes: 0 });
   const lastBackPress = useRef(0);
+  const mediaPlayingRef = useRef(false);
   const splashScale = useRef(new Animated.Value(1)).current;
   const notifIdRef = useRef<string | null>(null);
 
@@ -108,16 +131,14 @@ export default function HomeScreen() {
     }
   }, []);
 
-  const toggleAutoPip = useCallback((enabled: boolean) => {
-    setAutoPipEnabled(enabled);
-    void AsyncStorage.setItem("geocentrix.autoPip.v1", enabled ? "yes" : "no").catch(() => {});
-    browserRef.current?.setAutoPip(enabled);
-  }, []);
-
-  const toggleVideoHelpers = useCallback((enabled: boolean) => {
-    setVideoHelpersEnabled(enabled);
-    void AsyncStorage.setItem("geocentrix.videoHelpers.v1", enabled ? "yes" : "no").catch(() => {});
-    browserRef.current?.setVideoHelpers(enabled);
+  const updateSettings = useCallback((patch: Partial<GxSettings>) => {
+    setSettings((prior) => {
+      const next = { ...prior, ...patch };
+      void saveSettings(next);
+      browserRef.current?.applySettings(next);
+      if (patch.mediaNotification === false) void clearMediaNotification();
+      return next;
+    });
   }, []);
 
   const cycleOrientation = useCallback(() => {
@@ -127,28 +148,51 @@ export default function HomeScreen() {
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([
-      AsyncStorage.getItem("geocentrix.orientation.v1"),
-      AsyncStorage.getItem("geocentrix.autoPip.v1"),
-      AsyncStorage.getItem("geocentrix.videoHelpers.v1"),
-    ]).then(([storedOrientation, storedPip, storedHelpers]) => {
+    void (async () => {
+      const [loaded, storedOrientation, storedHistory] = await Promise.all([
+        loadSettings(),
+        AsyncStorage.getItem("geocentrix.orientation.v1").catch(() => null),
+        AsyncStorage.getItem("geocentrix.downloads.v6").catch(() => null),
+      ]);
       if (!alive) return;
+      setSettings(loaded);
+      setSettingsReady(true);
+      try { if (storedHistory) setHistory(JSON.parse(storedHistory) as HistoryItem[]); } catch { /* ignore */ }
       const mode: OrientationMode = storedOrientation === "portrait" || storedOrientation === "landscape" ? storedOrientation : "auto";
       setOrientationMode(mode);
-      setAutoPipEnabled(storedPip === "yes");
-      setVideoHelpersEnabled(storedHelpers !== "no");
+      orientationModeRef.current = mode;
       void applyOrientationMode(mode, false);
-    }).catch(() => {});
+      void setupNotifications();
+    })();
     return () => { alive = false; };
   }, [applyOrientationMode]);
 
-  useEffect(() => {
-    browserRef.current?.setAutoPip(autoPipEnabled);
-  }, [autoPipEnabled]);
+  useEffect(() => { orientationModeRef.current = orientationMode; }, [orientationMode]);
+  useEffect(() => { immersiveRef.current = immersive; }, [immersive]);
 
+  // Push every settings change into the page (live, no reload).
+  useEffect(() => { if (settingsReady) browserRef.current?.applySettings(settings); }, [settings, settingsReady]);
+
+  // Tell the page when the app is minimised so it can keep playing / enter PiP (no reload on return).
   useEffect(() => {
-    browserRef.current?.setVideoHelpers(videoHelpersEnabled);
-  }, [videoHelpersEnabled]);
+    const sub = AppState.addEventListener("change", (state) => {
+      browserRef.current?.setBackground(state !== "active");
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Player notification buttons -> page
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      if (response.actionIdentifier === MEDIA_ACTION_TOGGLE) browserRef.current?.mediaCommand("toggle");
+      else if (response.actionIdentifier === MEDIA_ACTION_STOP) {
+        browserRef.current?.mediaCommand("stop");
+        void clearMediaNotification();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -182,6 +226,71 @@ export default function HomeScreen() {
     };
   }, [splashScale]);
 
+  const setSystemBars = useCallback(async (hidden: boolean) => {
+    if (Platform.OS !== "android") return;
+    try { await NavigationBar.setVisibilityAsync(hidden ? "hidden" : "visible"); } catch { /* optional */ }
+  }, []);
+
+  const enterFullscreen = useCallback(async () => {
+    setImmersive(true);
+    fsOrientation.current = "sensor";
+    void setSystemBars(true);
+    if (Platform.OS === "web") return;
+    try {
+      await ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.ALL); // sensor auto-rotate
+      const current = await Brightness.getBrightnessAsync();
+      browserRef.current?.setBrightnessValue(current);
+    } catch { /* optional */ }
+  }, [setSystemBars]);
+
+  const leaveFullscreen = useCallback(async () => {
+    setImmersive(false);
+    void setSystemBars(false);
+    if (Platform.OS === "web") return;
+    try {
+      await Brightness.restoreSystemBrightnessAsync();
+      await applyOrientationMode(orientationModeRef.current, false);
+    } catch { /* optional */ }
+  }, [applyOrientationMode, setSystemBars]);
+
+  const rotateFullscreen = useCallback(async () => {
+    const next = fsOrientation.current === "sensor" ? "landscape" : fsOrientation.current === "landscape" ? "portrait" : "sensor";
+    fsOrientation.current = next;
+    try {
+      await ScreenOrientation.lockAsync(
+        next === "landscape" ? ScreenOrientation.OrientationLock.LANDSCAPE
+          : next === "portrait" ? ScreenOrientation.OrientationLock.PORTRAIT_UP
+            : ScreenOrientation.OrientationLock.ALL,
+      );
+      if (Platform.OS === "android") ToastAndroid.show(next === "sensor" ? "Auto-rotate (sensor)" : next === "landscape" ? "Landscape" : "Portrait", ToastAndroid.SHORT);
+    } catch { /* optional */ }
+  }, []);
+
+  const onSiteMessage = useCallback((message: SiteMessage) => {
+    switch (message.type) {
+      case "fs":
+        if (message.on) void enterFullscreen(); else void leaveFullscreen();
+        break;
+      case "rotate":
+        void rotateFullscreen();
+        break;
+      case "brightness":
+        if (Platform.OS !== "web") void Brightness.setBrightnessAsync(Math.max(0.02, Math.min(1, message.value))).catch(() => {});
+        break;
+      case "media":
+        mediaPlayingRef.current = message.playing;
+        if (message.ended) { void clearMediaNotification(); break; }
+        if (settings.mediaNotification && permissionState === "granted") void showMediaNotification(message.title ?? "", message.playing);
+        break;
+      case "theme":
+        if (settings.themeSync) setSiteTheme(message.color);
+        break;
+      case "account":
+        setAccountItems(message.items);
+        break;
+    }
+  }, [enterFullscreen, leaveFullscreen, rotateFullscreen, permissionState, settings.mediaNotification, settings.themeSync]);
+
   const selectSection = useCallback((item: SiteSection) => {
     setPanel(null);
     setDrawerOpen(false);
@@ -207,6 +316,13 @@ export default function HomeScreen() {
   useEffect(() => {
     if (panel === "settings") void readNotificationPermission();
   }, [panel, readNotificationPermission]);
+
+  useEffect(() => { void readNotificationPermission(); }, [readNotificationPermission]);
+
+  // Account panel: ask the page for local (non-secret) profile values
+  useEffect(() => {
+    if (panel === "account") { setAccountItems(null); browserRef.current?.requestAccount(); }
+  }, [panel]);
 
   const openExternal = useCallback(async (url: string) => {
     let parsed: URL;
@@ -254,40 +370,17 @@ export default function HomeScreen() {
   }, []);
 
   const updateDownloadNotification = useCallback(async (info: DownloadInfo) => {
-    if (Platform.OS !== "android" || permissionState !== "granted") return;
-    try {
-      const pct = info.total > 0 ? Math.floor((info.bytes / info.total) * 100) : 0;
-      const title =
-        info.status === "downloading"
-          ? `Downloading ${info.name}`
-          : info.status === "complete"
-            ? `Download complete · ${info.name}`
-            : info.status === "cancelled"
-              ? `Download cancelled · ${info.name}`
-              : `Download failed · ${info.name}`;
-      const body =
-        info.status === "downloading"
-          ? `${pct}% · ${(info.bytes / 1048576).toFixed(2)} MB · ${(info.speed / 1024).toFixed(0)} KB/s`
-          : info.status === "complete"
-            ? "Saved in private app storage"
-            : info.error || "Transfer ended";
-      if (notifIdRef.current) {
-        await Notifications.dismissNotificationAsync(notifIdRef.current).catch(() => {});
-      }
-      const id = await Notifications.scheduleNotificationAsync({
-        content: {
-          title,
-          body,
-          sticky: info.status === "downloading",
-          data: { type: "download", name: info.name },
-        },
-        trigger: null,
-      });
-      notifIdRef.current = id;
-    } catch {
-      // Notification channel may be unavailable; in-app progress still works.
-    }
-  }, [permissionState]);
+    if (!settings.downloadNotification || permissionState !== "granted") return;
+    await showDownloadNotification(info);
+  }, [permissionState, settings.downloadNotification]);
+
+  const pushHistory = useCallback((item: HistoryItem) => {
+    setHistory((prior) => {
+      const next = [item, ...prior.filter((h) => h.id !== item.id)].slice(0, 30);
+      void AsyncStorage.setItem("geocentrix.downloads.v6", JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }, []);
 
   const startDownload = useCallback(async (url: string) => {
     const checked = inspectDownloadUrl(url);
@@ -300,7 +393,7 @@ export default function HomeScreen() {
       Alert.alert("Download blocked", message);
       return;
     }
-    const { hostname, filename: safeName } = checked;
+    const { hostname, filename: safeName, installer } = checked;
     const begin = async () => {
       const destination = new File(Paths.document, `${Date.now()}-${safeName}`);
       const initial: DownloadInfo = { name: safeName, source: hostname, bytes: 0, total: -1, speed: 0, status: "downloading" };
@@ -346,6 +439,7 @@ export default function HomeScreen() {
           };
           setDownloadInfo(done);
           void updateDownloadNotification(done);
+          pushHistory({ id: String(Date.now()), name: safeName, source: hostname, size: result.size ?? 0, status: "complete", at: Date.now() });
         }
       } catch (error) {
         const cancelled = task.state === "cancelled";
@@ -360,16 +454,17 @@ export default function HomeScreen() {
         };
         setDownloadInfo(failed);
         void updateDownloadNotification(failed);
+        pushHistory({ id: String(Date.now()), name: safeName, source: hostname, size: 0, status: cancelled ? "cancelled" : "error", at: Date.now() });
       } finally {
         task.release();
         if (downloadTaskRef.current === task) downloadTaskRef.current = null;
       }
     };
-    Alert.alert("Download this file?", `Source: ${hostname}\nFile: ${safeName}\n\nFiles are saved in the app's private storage. Check downloaded files before opening them.`, [
+    Alert.alert(installer ? "Download this installer?" : "Download this file?", `Source: ${hostname}\nFile: ${safeName}\n\n${installer ? "This is an Android installer (.apk). Only install apps from sources you trust.\n\n" : ""}Files are saved in the app's private storage. Check downloaded files before opening them.`, [
       { text: "Cancel", style: "cancel" },
       { text: "Download", onPress: () => { void begin(); } },
     ]);
-  }, [updateDownloadNotification]);
+  }, [updateDownloadNotification, pushHistory]);
 
   const cancelDownload = useCallback(() => {
     downloadTaskRef.current?.cancel();
@@ -394,6 +489,11 @@ export default function HomeScreen() {
   useEffect(() => {
     if (Platform.OS === "web") return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+      // Full-screen player: back leaves full screen first
+      if (immersiveRef.current) {
+        browserRef.current?.exitFullscreen();
+        return true;
+      }
       // Close overlays first
       if (drawerOpen || panel) {
         lastBackPress.current = 0;
@@ -419,6 +519,7 @@ export default function HomeScreen() {
       const now = Date.now();
       if (now - lastBackPress.current > 2000) {
         lastBackPress.current = now;
+        if (Platform.OS === "android") ToastAndroid.show("Press back again to exit", ToastAndroid.SHORT);
         return true;
       }
       Alert.alert("Exit GEOCENTRIX-LK?", "Close the app? Cache will be cleared on exit.", [
@@ -491,10 +592,12 @@ export default function HomeScreen() {
 
   const bottomInset = Platform.OS === "web" ? 8 : Math.max(insets.bottom, 4);
 
+  const themeBg = settings.themeSync && siteTheme ? siteTheme : C.bg;
+
   return (
-      <SafeAreaView style={styles.screen} edges={["top", "left", "right"]}>
-      <StatusBar style="light" />
-      <View style={[styles.header, { paddingTop: Platform.OS === "web" ? 10 : 4 }]}>
+      <SafeAreaView style={[styles.screen, { backgroundColor: themeBg }]} edges={immersive ? [] : ["top", "left", "right"]}>
+      <StatusBar style="light" hidden={immersive} />
+      {immersive ? null : <View style={[styles.header, { paddingTop: Platform.OS === "web" ? 10 : 2 }]}>
         <View style={styles.brandRow}>
           <Image source={require("@/assets/images/icon.png")} style={styles.brandLogo} resizeMode="cover" />
           <View style={styles.brandCopy}>
@@ -502,30 +605,26 @@ export default function HomeScreen() {
             <Text style={styles.brandCreator}>CREATED BY BIG BOSS</Text>
             <Text style={styles.brandVersion}>VERSION {APP_VERSION}</Text>
           </View>
+          <Pressable accessibilityLabel="Open navigation menu" onPress={() => setDrawerOpen(true)} style={[styles.accountButton, { marginRight: 6 }]}>
+            <AppIcon name="menu" size={19} color={C.white} />
+          </Pressable>
           <Pressable accessibilityLabel="Open account information" onPress={() => setPanel("account")} style={styles.accountButton}>
             <AppIcon name="user" size={19} color={C.cyan} />
           </Pressable>
         </View>
-        <View style={styles.secondHeaderRow}>
-          <Pressable accessibilityLabel="Open navigation menu" onPress={() => setDrawerOpen(true)} style={styles.menuButton}>
-            <AppIcon name="menu" size={19} color={C.white} />
-            <Text style={styles.menuText}>MENU</Text>
-          </Pressable>
-          <View style={styles.headerSpacer} />
-        </View>
-      </View>
+      </View>}
 
-      <View style={styles.content}>
-        <View style={styles.sectionHeading}>
+      <View style={[styles.content, immersive && { paddingHorizontal: 0, paddingTop: 0 }]}>
+        {immersive ? null : <View style={styles.sectionHeading}>
           <View>
             <Text style={styles.pageTitle}>{section.label}</Text>
           </View>
           <Pressable accessibilityLabel="Refresh website" onPress={reloadBrowser} style={styles.refreshButton}>
             <AppIcon name="refresh" size={18} color={C.blueSoft} />
           </Pressable>
-        </View>
+        </View>}
 
-        <ScrollView
+        {immersive ? null : <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.sectionScroller}
@@ -546,13 +645,13 @@ export default function HomeScreen() {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </ScrollView>}
 
-        <View style={[styles.browserCard, { maxWidth: Math.min(width, 900) }]}>
-          <View style={styles.browserTopbar}>
+        <View style={[styles.browserCard, immersive ? styles.browserCardFull : { maxWidth: Math.min(width, 900) }]}>
+          {immersive ? null : <View style={styles.browserTopbar}>
             <View style={styles.secureMark}><AppIcon name="shield" size={14} color={C.green} /></View>
             <View style={styles.addressSpacer} />
-          </View>
+          </View>}
           <View style={styles.browserViewport}>
             <SiteBrowser
               ref={browserRef}
@@ -568,8 +667,8 @@ export default function HomeScreen() {
                 if (statusCode >= 500) { setBrowserLoading(false); setBrowserError(true); }
               }}
               onProgress={setProgress}
-              autoPipEnabled={autoPipEnabled}
-              videoHelpersEnabled={videoHelpersEnabled}
+              onSiteMessage={onSiteMessage}
+              settings={settings}
             />
             {browserLoading && !browserError ? (
               <View pointerEvents="none" style={styles.loadingOverlay}>
@@ -603,16 +702,15 @@ export default function HomeScreen() {
             ) : null}
           </View>
         </View>
-        <Text style={styles.footerCaption}>POWERED BY GEOCENTRIX-LK <Text style={styles.footerDivider}>/</Text> BUILT BY BIG BOSS</Text>
       </View>
 
-      <View style={[styles.bottomBar, { paddingBottom: bottomInset }]}>
+      {immersive ? null : <View style={[styles.bottomBar, { paddingBottom: bottomInset }]}>
         <BottomItem label="Home" icon="home" active={selectedId === "home" && panel === null} onPress={() => selectSection(currentSection("home"))} />
         <BottomItem label="Live TV" icon="tv" active={selectedId === "tv" && panel === null} onPress={() => selectSection(currentSection("tv"))} />
         <BottomItem label="Radio" icon="radio" active={selectedId === "radio" && panel === null} onPress={() => selectSection(currentSection("radio"))} />
         <BottomItem label="Explore" icon="spark" active={panel === "about"} onPress={() => setPanel("about")} />
         <BottomItem label="Settings" icon="settings" active={panel === "settings"} onPress={() => setPanel("settings")} />
-      </View>
+      </View>}
 
       <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
         <View style={styles.drawerRoot}>
@@ -706,39 +804,13 @@ export default function HomeScreen() {
                   <AppIcon name="refresh" size={15} color={C.white} />
                 </Pressable>
               </View>
-              <View style={styles.settingCard}>
-                <View style={styles.settingIconBox}><AppIcon name="play" size={20} color={C.blueSoft} /></View>
-                <View style={styles.settingTextWrap}>
-                  <Text style={styles.settingTitle}>Auto picture-in-picture</Text>
-                  <Text style={styles.settingDescription}>When enabled, leaving the app while a site video is playing will request PiP if the OS and player allow it.</Text>
-                </View>
-                <Switch
-                  value={autoPipEnabled}
-                  onValueChange={toggleAutoPip}
-                  trackColor={{ false: "#26334A", true: "#1E4B9A" }}
-                  thumbColor={autoPipEnabled ? C.cyan : C.muted}
-                />
-              </View>
-              <View style={styles.settingCard}>
-                <View style={styles.settingIconBox}><AppIcon name="film" size={20} color={C.green} /></View>
-                <View style={styles.settingTextWrap}>
-                  <Text style={styles.settingTitle}>Video helpers (double-tap skip)</Text>
-                  <Text style={styles.settingDescription}>Double-tap left/right on site-owned HTML5 video to skip ~10s. Does not control third-party players or system volume/brightness.</Text>
-                </View>
-                <Switch
-                  value={videoHelpersEnabled}
-                  onValueChange={toggleVideoHelpers}
-                  trackColor={{ false: "#26334A", true: "#1E4B9A" }}
-                  thumbColor={videoHelpersEnabled ? C.cyan : C.muted}
-                />
-              </View>
-              <View style={styles.settingCard}>
-                <View style={styles.settingIconBox}><AppIcon name="play" size={20} color={C.blueSoft} /></View>
-                <View style={styles.settingTextWrap}>
-                  <Text style={styles.settingTitle}>Background media & notifications</Text>
-                  <Text style={styles.settingDescription}>Background audio and media notifications depend on the website player and Android policy. This shell requests standard media-related permissions; it does not invent a custom system media session for every site player.</Text>
-                </View>
-              </View>
+              <ExtraSettings
+                settings={settings}
+                onChange={updateSettings}
+                notificationLabel={permissionLabel}
+                notificationGranted={permissionState === "granted"}
+                onRequestNotifications={requestNotifications}
+              />
               <Text style={styles.settingsGroupTitle}>WEBSITE DATA</Text>
               <View style={styles.settingCard}>
                 <View style={styles.settingIconBox}><AppIcon name="shield" size={20} color={C.blueSoft} /></View>
@@ -796,7 +868,25 @@ export default function HomeScreen() {
               <Pressable onPress={() => setPanel("about")} style={styles.primaryAction}>
                 <AppIcon name="info" size={17} color={C.white} /><Text style={styles.primaryActionText}>About, community & credits</Text><AppIcon name="chevron" size={16} color={C.white} />
               </Pressable>
-              <Text style={styles.accountFootnote}>This companion does not use a separate GEOCENTRIX account sign-in.</Text>
+              <Text style={styles.settingsGroupTitle}>WEBSITE LOCAL ACCOUNT INFO</Text>
+              {accountItems === null ? (
+                <View style={styles.infoNotice}><ActivityIndicator size="small" color={C.cyan} /><Text style={styles.infoNoticeText}>Reading local profile data from the website…</Text></View>
+              ) : accountItems.length === 0 ? (
+                <View style={styles.infoNotice}><AppIcon name="info" size={16} color={C.blueSoft} /><Text style={styles.infoNoticeText}>No local profile or account values are saved by the website on this device yet. Open the website, sign in or set up your profile there, then check again.</Text></View>
+              ) : (
+                accountItems.map((item) => (
+                  <View key={item.k} style={styles.accountCard}>
+                    <View style={styles.settingTextWrap}>
+                      <Text style={styles.settingDescription}>{item.k}</Text>
+                      <Text style={styles.settingTitle}>{item.v}</Text>
+                    </View>
+                  </View>
+                ))
+              )}
+              <Pressable onPress={() => browserRef.current?.requestAccount()} style={styles.secondaryAction}>
+                <AppIcon name="refresh" size={15} color={C.blueSoft} /><Text style={styles.secondaryActionText}>Refresh</Text>
+              </Pressable>
+              <Text style={styles.accountFootnote}>Values are read from the website's own storage on this device. Tokens, passwords and session keys are never read or shown.</Text>
             </ScrollView>
           )}
         </SafeAreaView>
@@ -812,6 +902,22 @@ export default function HomeScreen() {
               <Text style={{ color: C.white, marginTop: 10, fontSize: 11 }}>{downloadInfo.status === "downloading" ? `${downloadInfo.total > 0 ? `${Math.floor(downloadInfo.bytes / downloadInfo.total * 100)}% · ` : ""}${(downloadInfo.bytes / 1048576).toFixed(2)} MB · ${(downloadInfo.speed / 1024).toFixed(1)} KB/s` : downloadInfo.status === "complete" ? "Download complete · saved in private app storage" : downloadInfo.status === "cancelled" ? "Download cancelled" : `Download failed: ${downloadInfo.error}`}</Text>
               <Text style={{ color: C.dim, marginTop: 7, fontSize: 9 }}>File-type checks reduce accidental executable downloads but cannot verify file contents or detect malware.</Text>
             </> : <Text style={{ color: C.muted, marginTop: 12, fontSize: 11 }}>No recent download in this session.</Text>}
+            {history.length > 0 ? (
+              <View style={{ marginTop: 16, maxHeight: 190 }}>
+                <Text style={{ color: C.dim, fontSize: 8, fontWeight: "900", letterSpacing: 1.4, marginBottom: 6 }}>RECENT DOWNLOADS</Text>
+                <ScrollView>
+                  {history.map((item) => (
+                    <View key={item.id} style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: "#1A2335" }}>
+                      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: item.status === "complete" ? C.green : item.status === "cancelled" ? C.dim : C.red }} />
+                      <View style={{ flex: 1 }}>
+                        <Text numberOfLines={1} style={{ color: C.white, fontSize: 10, fontWeight: "700" }}>{item.name}</Text>
+                        <Text style={{ color: C.muted, fontSize: 8, marginTop: 2 }}>{item.source} · {item.status}{item.size > 0 ? ` · ${(item.size / 1048576).toFixed(1)} MB` : ""} · {new Date(item.at).toLocaleDateString()}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+              </View>
+            ) : null}
             <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 10, marginTop: 18 }}>
               {downloadInfo?.status === "downloading" ? <Pressable onPress={cancelDownload} style={styles.closeAppButton}><Text style={styles.closeAppText}>Cancel download</Text></Pressable> : null}
               <Pressable onPress={() => setDownloadVisible(false)} style={styles.retryButton}><Text style={styles.retryText}>Done</Text></Pressable>
@@ -911,20 +1017,21 @@ function AboutTags({ title, tags }: { title: string; tags: string[] }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
-  header: { paddingHorizontal: 8, paddingBottom: 4, borderBottomWidth: 1, borderBottomColor: "#17233A" },
-  brandRow: { flexDirection: "row", alignItems: "center", minHeight: 42 },
+  header: { paddingHorizontal: 6, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: "#17233A" },
+  brandRow: { flexDirection: "row", alignItems: "center", minHeight: 38 },
   brandLogo: { width: 38, height: 38, borderRadius: 11, borderWidth: 1, borderColor: "#3359A4", backgroundColor: C.bg },
   brandCopy: { flex: 1, marginLeft: 9 },
   brandTitle: { color: C.white, fontSize: 15, fontWeight: "900", letterSpacing: 1.2 },
   brandCreator: { color: C.blueSoft, fontSize: 7, fontWeight: "700", letterSpacing: 1.2, marginTop: 1 },
   brandVersion: { color: C.dim, fontSize: 7, letterSpacing: 1.0, marginTop: 1 },
   accountButton: { width: 36, height: 36, borderRadius: 11, borderWidth: 1, borderColor: C.line, backgroundColor: "#10182A", alignItems: "center", justifyContent: "center" },
+  browserCardFull: { borderRadius: 0, borderWidth: 0, maxWidth: undefined },
   secondHeaderRow: { flexDirection: "row", alignItems: "center", marginTop: 3 },
   menuButton: { height: 30, flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, borderWidth: 1, borderColor: C.line, borderRadius: 9, backgroundColor: "#101522" },
   menuText: { fontSize: 8, color: C.white, letterSpacing: 1.1, fontWeight: "800" },
   headerSpacer: { flex: 1 },
-  content: { flex: 1, paddingHorizontal: 4, paddingTop: 4, alignItems: "center" },
-  sectionHeading: { width: "100%", maxWidth: 900, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 3 },
+  content: { flex: 1, paddingHorizontal: 2, paddingTop: 2, alignItems: "center" },
+  sectionHeading: { width: "100%", maxWidth: 900, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 2 },
   pageTitle: { color: C.white, fontSize: 18, fontWeight: "800", marginTop: 0 },
   refreshButton: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.panel, borderColor: C.line, borderWidth: 1 },
   sectionScroller: { flexGrow: 0, width: "100%", maxWidth: 900, marginBottom: 4 },
@@ -934,7 +1041,7 @@ const styles = StyleSheet.create({
   sectionChipText: { color: C.muted, fontSize: 10, fontWeight: "700" },
   sectionChipTextActive: { color: C.white },
   browserCard: { flex: 1, alignSelf: "stretch", width: "100%", borderRadius: 8, overflow: "hidden", borderColor: "#29416F", borderWidth: 1, backgroundColor: "#06080E", shadowColor: C.blue, shadowOpacity: 0.13, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 4 },
-  browserTopbar: { height: 22, flexDirection: "row", alignItems: "center", paddingHorizontal: 6, gap: 5, borderBottomWidth: 1, borderBottomColor: "#1B2C49", backgroundColor: "#0E1420" },
+  browserTopbar: { height: 18, flexDirection: "row", alignItems: "center", paddingHorizontal: 6, gap: 5, borderBottomWidth: 1, borderBottomColor: "#1B2C49", backgroundColor: "#0E1420" },
   secureMark: { width: 22, height: 22, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: "#122821" },
   addressSpacer: { flex: 1 },
   browserControl: { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "#17243D" },
