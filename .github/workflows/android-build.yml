@@ -34,20 +34,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # pnpm must exist before setup-node (v5 auto-detects "packageManager" in package.json)
-      - uses: pnpm/action-setup@v4   # version is read from package.json "packageManager" (pnpm@9.12.0)
-
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
           package-manager-cache: false   # no pnpm-lock.yaml in the repo, so no dependency cache
+
+      - name: Enable pnpm (corepack, version from package.json)
+        run: corepack enable && corepack prepare pnpm@9.12.0 --activate
 
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      # Android SDK + build-tools are preinstalled on ubuntu-latest (ANDROID_HOME); no extra action needed.
+      - name: Check Android SDK
+        run: echo "ANDROID_HOME=$ANDROID_HOME" && ls "$ANDROID_HOME"
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
