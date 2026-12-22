@@ -1,5 +1,16 @@
 # GEOCENTRIX-LK App v6 (beta)
 
+
+## License
+
+Licensed under your choice of:
+
+- [MIT](LICENSE-MIT)
+- [Apache 2.0](LICENSE-APACHE)
+- [GPL 3.0](LICENSE-GPL)
+
+SPDX-License-Identifier: MIT OR Apache-2.0 OR GPL-3.0-only
+
 <div align="left">
 
 ## 📥 Downloads
