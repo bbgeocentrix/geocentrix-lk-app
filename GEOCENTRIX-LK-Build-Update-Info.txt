@@ -41,3 +41,10 @@ PLAYER EXTRAS (2026-12-22) - not built or tested on a device
   media-injection.ts: SLEEP, touch lock, hold 2x, resume, keyboard/TV keys, less background work
   gx-settings.ts, settings-extra.tsx, site-browser.tsx: two new settings
   No new permissions.
+
+PIP / BACK / THEME (2026-12-22) - not built or tested on a device
+  One PiP button, black-video change, auto PiP only for playing video, pause on close,
+  header back button, double back 400 ms, black + royal blue neon theme, button press effect.
+
+TOOLS MENU (2026-12-22) - not built or tested
+  app/(tabs)/index.tsx: header menu with Reload, Home, Share, Open in browser, Website settings.
