@@ -1,4 +1,4 @@
-# GEOCENTRIX-LK V6 - builds 5 APKs + Windows EXE and publishes them to Release v6
+# GEOCENTRIX-LK V6 - builds 5 APKs + Windows EXE and publishes them to Release v5
 # Put this file at: .github/workflows/build.yml (repository root)
 name: Build and Release
 
@@ -12,7 +12,8 @@ permissions:
   contents: write
 
 env:
-  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v6' }}
+  # >>>>>>>>>> EDIT RELEASE TAG HERE (the 'v5' at the end of the next line) <<<<<<<<<<
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v5' }}
 
 defaults:
   run:
@@ -27,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: armeabi-v7a, archs: "armeabi-v7a" }
+          - { label: armv7, archs: "armeabi-v7a" }
           - { label: arm64-v8a, archs: "arm64-v8a" }
           - { label: x86, archs: "x86" }
           - { label: x86_64, archs: "x86_64" }
@@ -79,6 +80,16 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=${{ matrix.archs }} "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" 2>&1 | tee -a ../build.log
+      - name: Sign with your own key (only if the secrets exist)
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KS" ]; then echo "::warning::APK is signed with the public debug key"; exit 0; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+          TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-key-alias "$KS_ALIAS" --ks-pass env:KS_PASS --key-pass env:KS_PASS android/app/build/outputs/apk/release/app-release.apk
       - name: Name the APK
         run: |
           mkdir -p out
@@ -188,6 +199,7 @@ jobs:
     name: Publish Release
     needs: [apk, exe]
     if: ${{ !cancelled() }}
+    concurrency: { group: release-publish, cancel-in-progress: false }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -195,6 +207,8 @@ jobs:
           path: files
           pattern: "{apk-*,windows-exe}"
           merge-multiple: true
+      - name: Checksums
+        run: cd files && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.RELEASE_TAG }}
