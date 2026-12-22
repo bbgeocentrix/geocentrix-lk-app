@@ -120,6 +120,9 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
 
   const onMessage = (event: WebViewMessageEvent) => {
     try {
+      const from = new URL(event.nativeEvent.url);
+      const h = from.hostname.toLowerCase();
+      if (from.protocol !== "https:" || !(h === "geocentrix-lk.up.railway.app" || h === "geocentrix.lk" || h.endsWith(".geocentrix.lk"))) return;
       const data = JSON.parse(event.nativeEvent.data) as SiteMessage;
       if (data && typeof data.type === "string") props.onSiteMessage(data);
     } catch {
