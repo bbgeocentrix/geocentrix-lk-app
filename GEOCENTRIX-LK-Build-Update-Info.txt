@@ -1,0 +1,13 @@
+GEOCENTRIX-LK - build and security update (2026-12-22)
+
+CHANGED FILES
+  .github/workflows/build.yml     release tag v5, armv7 name, optional APK signing, checksums
+  .github/workflows/pc-build.yml  NEW: Windows portable .exe, Linux AppImage and .deb
+  README.md                       GitHub build guide added
+  GEOCENTRIX-LK-Build-Update-Info.txt  this file
+
+NOT CHANGED
+  App source code, permissions, version 1.5.0, Windows Setup job.
+
+STATUS
+  YAML and desktop package.json syntax checked. Builds NOT run yet.
