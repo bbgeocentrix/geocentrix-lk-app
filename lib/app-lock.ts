@@ -5,6 +5,9 @@
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
+import { pbkdf2Async } from "@noble/hashes/pbkdf2";
+import { sha256 } from "@noble/hashes/sha256";
+import { bytesToHex } from "@noble/hashes/utils";
 
 const PASS_KEY = "geocentrix.lock.pass.v1";
 const ENABLED_KEY = "geocentrix.lock.enabled.v1";
@@ -72,10 +75,13 @@ export async function hasPassword(): Promise<boolean> {
   return !!v && v.length > 8;
 }
 
+const derive = async (plain: string, salt: string) =>
+  bytesToHex(await pbkdf2Async(sha256, plain, salt, { c: 20000, dkLen: 32 }));
+
 export async function setPassword(plain: string): Promise<void> {
   if (!plain || plain.length < 4) throw new Error("Password must be at least 4 characters");
-  const hash = await sha256Hex(plain + "|geocentrix-lk");
-  await setSecure(PASS_KEY, hash);
+  const salt = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
+  await setSecure(PASS_KEY, `v2:${salt}:${await derive(plain, salt)}`);
   await setSecure(ENABLED_KEY, "1");
 }
 
@@ -85,11 +91,26 @@ export async function clearPassword(): Promise<void> {
   await AsyncStorage.removeItem(UNLOCK_SESSION_KEY);
 }
 
+const FAIL_KEY = "geocentrix.lock.fails.v1";
+
 export async function verifyPassword(plain: string): Promise<boolean> {
   const stored = await getSecure(PASS_KEY);
   if (!stored) return false;
-  const hash = await sha256Hex(plain + "|geocentrix-lk");
-  return hash === stored;
+  const [count, until] = ((await getSecure(FAIL_KEY)) ?? "0:0").split(":").map(Number);
+  if (Date.now() < until) return false;
+
+  const [version, salt, hash] = stored.split(":");
+  const ok = version === "v2"
+    ? (await derive(plain, salt)) === hash
+    : (await sha256Hex(plain + "|geocentrix-lk")) === stored; // old format
+  if (ok) {
+    await deleteSecure(FAIL_KEY);
+    if (version !== "v2") await setPassword(plain); // upgrade old hash
+  } else {
+    // 5 wrong tries, then wait 30 seconds after each further one
+    await setSecure(FAIL_KEY, `${count + 1}:${count + 1 >= 5 ? Date.now() + 30000 : 0}`);
+  }
+  return ok;
 }
 
 /** Mark this app session as unlocked (cleared when process dies / device lock). */
@@ -103,7 +124,7 @@ export async function clearSessionUnlock(): Promise<void> {
 
 export async function isSessionUnlocked(): Promise<boolean> {
   const v = await AsyncStorage.getItem(UNLOCK_SESSION_KEY);
-  return !!v;
+  return !!v && Date.now() - Number(v) < 15 * 60 * 1000;
 }
 
 /**
