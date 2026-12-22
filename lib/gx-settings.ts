@@ -12,6 +12,8 @@ export type GxSettings = {
   mediaNotification: boolean; // show player notification (title + play/pause/stop + progress)
   downloadNotification: boolean; // show download progress notification
   themeSync: boolean; // follow the website background colour live
+  resumePlayback: boolean; // continue long videos where you stopped
+  holdSpeed: boolean; // press and hold for 2x
   // V6.1 Privacy & Security
   appLockEnabled: boolean; // require unlock (password / biometric) on launch & after authorize
   deviceLockProtection: boolean; // re-lock when device is locked / app returns from background
@@ -33,6 +35,8 @@ export const DEFAULT_SETTINGS: GxSettings = {
   mediaNotification: true,
   downloadNotification: true,
   themeSync: true,
+  resumePlayback: true,
+  holdSpeed: true,
   appLockEnabled: false,
   deviceLockProtection: false,
   biometricUnlock: true,
