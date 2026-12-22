@@ -1,8 +1,8 @@
 GEOCENTRIX-LK - build and security update (2026-12-22)
 
 CHANGED FILES
-  .github/workflows/build.yml     release tag v5, armv7 name, optional APK signing, checksums
-  .github/workflows/pc-build.yml  NEW: Windows portable .exe, Linux AppImage and .deb
+  .github/workflows/build.yml     release tag v6, armv7 name, optional APK signing, checksums
+  .github/workflows/pc-build.yml  REMOVED: its jobs are now in build.yml
   README.md                       GitHub build guide added
   GEOCENTRIX-LK-Build-Update-Info.txt  this file
 
@@ -11,3 +11,33 @@ NOT CHANGED
 
 STATUS
   YAML and desktop package.json syntax checked. Builds NOT run yet.
+
+SECURITY UPDATE (2026-12-22) - this replaces "App source code NOT CHANGED" above
+  package.json                          vitest, tRPC, drizzle-orm updated; express-rate-limit, @noble/hashes added
+  app/(tabs)/package.json               DELETE (stray duplicate)
+  server/_core/cors.ts, oauth.ts        allowlist origin, rate limit
+  lib/app-lock.ts                       stronger password hash, lockout, 15 min session
+  lib/_core/auth.ts                     web user info in sessionStorage
+  app/oauth/callback.tsx                tokens from links no longer accepted
+  app/(tabs)/index.tsx                  no auto-open of look-alike hosts, honest backup text
+  components/geocentrix/site-browser.tsx  message origin check
+  app.config.ts                         minimum Android 7.0
+Not built or run yet. Run "pnpm install" to refresh pnpm-lock.yaml.
+
+MOBILE + PLAYER UPDATE (2026-12-22) - not built or tested on a device
+  components/geocentrix/media-injection.ts   volume swipe, play/pause icon, HQ, LOOP, FIT, floating window
+  components/geocentrix/settings-extra.tsx   volume text
+  components/geocentrix/catalog.ts           "Website settings" page (set.html)
+  plugins/with-android-extras.js             native picture-in-picture on Home button
+  app.config.ts                              predictive back off
+  app/(tabs)/index.tsx                       two quick back presses show exit dialog
+
+ANDROID PIP FIX (2026-12-22) - not built or tested on a device
+  modules/gx-pip/ (new)   native PiP with Play/Pause button
+  lib/gx-pip.ts (new)     app bridge
+  app/(tabs)/index.tsx, components/geocentrix/media-injection.ts
+
+PLAYER EXTRAS (2026-12-22) - not built or tested on a device
+  media-injection.ts: SLEEP, touch lock, hold 2x, resume, keyboard/TV keys, less background work
+  gx-settings.ts, settings-extra.tsx, site-browser.tsx: two new settings
+  No new permissions.

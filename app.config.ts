@@ -76,7 +76,7 @@ const config: ExpoConfig = {
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
     },
-    predictiveBackGestureEnabled: true,
+    predictiveBackGestureEnabled: false,
     package: env.androidPackage,
     // Network + notifications + wake lock + media foreground service + battery-optimisation shortcut.
     // No phone-state / contacts / broad storage (nothing in the app uses them).
