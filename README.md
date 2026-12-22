@@ -1,4 +1,4 @@
-# GEOCENTRIX-LK App v6 (beta)
+# GEOCENTRIX-LK App v10 (beta)
 
 
 ## License
