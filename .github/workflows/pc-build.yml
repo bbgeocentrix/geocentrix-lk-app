@@ -12,7 +12,7 @@ permissions:
 
 env:
   # >>>>>>>>>> EDIT RELEASE TAG HERE (keep it the same as build.yml) <<<<<<<<<<
-  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v5' }}
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v6' }}
 
 defaults:
   run:
