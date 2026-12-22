@@ -31,6 +31,7 @@ import * as NavigationBar from "expo-navigation-bar";
 import { AppIcon } from "@/components/geocentrix/app-icon";
 import { SiteBrowser, type BrowserHandle, type SiteMessage } from "@/components/geocentrix/site-browser";
 import { ExtraSettings } from "@/components/geocentrix/settings-extra";
+import { gxPip } from "@/lib/gx-pip";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type GxSettings } from "@/lib/gx-settings";
 import {
   clearPassword,
@@ -128,6 +129,7 @@ export default function HomeScreen() {
   const downloadTaskRef = useRef<DownloadTask | null>(null);
   const downloadSpeedRef = useRef({ at: 0, bytes: 0 });
   const lastBackPress = useRef(0);
+  const lastQuickPress = useRef(0);
   const mediaPlayingRef = useRef(false);
   const splashScale = useRef(new Animated.Value(1)).current;
   const notifIdRef = useRef<string | null>(null);
@@ -223,6 +225,12 @@ export default function HomeScreen() {
     });
     return () => sub.remove();
   }, [settings.deviceLockProtection, settings.appLockEnabled, passwordExists]);
+
+  // Play/Pause button inside the Android PiP window -> page
+  useEffect(() => {
+    const sub = gxPip?.addListener("onToggle", () => browserRef.current?.mediaCommand("toggle"));
+    return () => sub?.remove();
+  }, []);
 
   // Player notification buttons -> page
   useEffect(() => {
@@ -329,7 +337,10 @@ export default function HomeScreen() {
       }
       case "pip":
         // WebView PiP request fallback — best-effort toast; system PiP may still open from injection
-        if (Platform.OS === "android") ToastAndroid.show("Picture-in-picture", ToastAndroid.SHORT);
+        void (async () => {
+          if (await gxPip?.enter().catch(() => false)) return;
+          if (Platform.OS === "android") ToastAndroid.show("Turn on picture-in-picture for this app in Android settings", ToastAndroid.LONG);
+        })();
         break;
       case "media":
         mediaPlayingRef.current = message.playing;
@@ -589,6 +600,16 @@ export default function HomeScreen() {
       // Full-screen player: back leaves full screen first
       if (immersiveRef.current) {
         browserRef.current?.exitFullscreen();
+        return true;
+      }
+      // Two quick presses anywhere -> exit dialog
+      const quick = Date.now() - lastQuickPress.current < 500;
+      lastQuickPress.current = Date.now();
+      if (quick) {
+        Alert.alert("Exit GEOCENTRIX-LK?", "Close the app?", [
+          { text: "Cancel", style: "cancel" },
+          { text: "Exit", style: "destructive", onPress: () => { browserRef.current?.clearCache(); BackHandler.exitApp(); } },
+        ]);
         return true;
       }
       // Close overlays first
