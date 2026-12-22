@@ -1,4 +1,4 @@
-# GEOCENTRIX-LK V10 - builds 4 APKs + Windows EXE and publishes them to Release v10
+# GEOCENTRIX-LK V10 - builds 5 APKs, AAB, PC packages + Windows EXE and publishes them to Release v10
 # Put this file at: .github/workflows/build.yml (repository root)
 name: Build and Release
 
@@ -38,13 +38,13 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         include:
           - { label: armv7, archs: "armeabi-v7a" }
           - { label: arm64-v8a, archs: "arm64-v8a" }
           - { label: x86, archs: "x86" }
           - { label: x86_64, archs: "x86_64" }
+          - { label: universal, archs: "armeabi-v7a,arm64-v8a,x86,x86_64" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -130,9 +130,83 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+  aab:
+    name: Google Play AAB
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Check project files
+        run: |
+          for f in package.json app.config.ts assets/images/icon.png; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is not at the repository root"
+              ls -a
+              exit 1
+            fi
+          done
+      - name: Remove misplaced Expo config from route directory
+        run: |
+          # Expo app.config.ts belongs beside package.json, not inside app/.
+          # The workflow already verifies that the correct root app.config.ts exists.
+          misplaced='app/(tabs)/app.config.ts'
+          if [ -f "$misplaced" ]; then
+            echo "::notice::Removing misplaced $misplaced; root app.config.ts will be used."
+            rm -- "$misplaced"
+          fi
+      - name: Install dependencies
+        run: |
+          {
+            # flat node_modules, even if .npmrc was not uploaded
+            printf '\nnode-linker=hoisted\n' >> .npmrc
+            corepack enable
+            corepack prepare pnpm@9.12.0 --activate
+            pnpm install --no-frozen-lockfile
+          } 2>&1 | tee -a build.log
+      - name: Generate Android project
+        run: |
+          npx expo prebuild --platform android --clean --no-install 2>&1 | tee -a build.log
+          # code shrinking (R8) is on by default since SDK 58: turn it off
+          printf '\nandroid.enableMinifyInReleaseBuilds=false\n' >> android/gradle.properties
+      - name: Build bundle
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew bundleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
+      - name: Sign with your upload key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/bundle/release/app-release.aab out/GEOCENTRIX-LK.aab
+          if [ -z "$KS" ]; then echo "::warning::Debug-signed AAB: Google Play will reject it"; exit 0; fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+          zip -q -d out/GEOCENTRIX-LK.aab 'META-INF/*' || true
+          jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_PASS -keypass:env KS_PASS -sigalg SHA256withRSA -digestalg SHA-256 out/GEOCENTRIX-LK.aab "$KS_ALIAS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-aab
+          path: out/*.aab
+          if-no-files-found: error
+      - name: Publish to the release now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE_TAG" out/*.aab --clobber
+
   exe:
-    needs: [prepare, apk]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    needs: prepare
     name: Windows EXE
     runs-on: windows-latest
     timeout-minutes: 30
@@ -195,8 +269,12 @@ jobs:
           HTML
       - name: Build installer
         working-directory: desktop
+        env:
+          SIGN_CERT: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          SIGN_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           {
+            if [ -n "$SIGN_CERT" ]; then export CSC_LINK="$SIGN_CERT" CSC_KEY_PASSWORD="$SIGN_PASS"; fi
             npm install
             npx electron-builder --win --x64 --publish never
           } 2>&1 | tee ../build.log
@@ -222,11 +300,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   pc:
-    needs: [prepare, exe]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
+    needs: prepare
     strategy:
       fail-fast: false
-      max-parallel: 1
       matrix:
         include:
           - { os: windows-latest, flag: --win }
@@ -257,9 +333,9 @@ jobs:
               "productName": "GEOCENTRIX-LK",
               "directories": { "output": "out" },
               "files": ["main.js", "offline.html"],
-              "win": { "target": "portable", "icon": "icon.png" },
+              "win": { "target": ["portable", "msi", "zip"], "icon": "icon.png", "artifactName": "GEOCENTRIX-LK-windows.${ext}" },
               "portable": { "artifactName": "GEOCENTRIX-LK-Portable.exe" },
-              "linux": { "target": ["AppImage", "deb"], "icon": "icon.png", "category": "Network", "maintainer": "GEOCENTRIX-LK <noreply@users.noreply.github.com>", "artifactName": "GEOCENTRIX-LK-linux.${ext}" }
+              "linux": { "target": ["AppImage", "deb", "rpm", "tar.gz"], "icon": "icon.png", "category": "Network", "maintainer": "GEOCENTRIX-LK <noreply@users.noreply.github.com>", "artifactName": "GEOCENTRIX-LK-linux.${ext}" }
             }
           }
           JSON
@@ -290,8 +366,20 @@ jobs:
           HTML
       - name: Build
         working-directory: desktop
+        env:
+          SIGN_CERT: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          SIGN_PASS: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+          MS_NAME: ${{ vars.MS_IDENTITY_NAME }}
+          MS_PUBLISHER: ${{ vars.MS_PUBLISHER }}
+          MS_DISPLAY: ${{ vars.MS_PUBLISHER_NAME }}
         run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then sudo apt-get update && sudo apt-get install -y rpm; fi
           npm install
+          # Microsoft Store package: only when the Partner Center values are set
+          if [ "$RUNNER_OS" = "Windows" ] && [ -n "$MS_NAME" ]; then
+            npx electron-builder --win appx --x64 --publish never "-c.appx.identityName=$MS_NAME" "-c.appx.publisher=$MS_PUBLISHER" "-c.appx.publisherDisplayName=$MS_DISPLAY"
+          fi
+          if [ -n "$SIGN_CERT" ]; then export CSC_LINK="$SIGN_CERT" CSC_KEY_PASSWORD="$SIGN_PASS"; fi
           npx electron-builder ${{ matrix.flag }} --x64 --publish never
       - uses: actions/upload-artifact@v4
         with:
@@ -300,6 +388,11 @@ jobs:
             desktop/out/*.exe
             desktop/out/*.AppImage
             desktop/out/*.deb
+            desktop/out/*.msi
+            desktop/out/*.zip
+            desktop/out/*.rpm
+            desktop/out/*.tar.gz
+            desktop/out/*.appx
           if-no-files-found: error
       - name: Publish to the release now
         env:
@@ -307,11 +400,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           shopt -s nullglob
-          gh release upload "$RELEASE_TAG" desktop/out/*.exe desktop/out/*.AppImage desktop/out/*.deb --clobber
+          gh release upload "$RELEASE_TAG" desktop/out/*.exe desktop/out/*.AppImage desktop/out/*.deb desktop/out/*.msi desktop/out/*.zip desktop/out/*.rpm desktop/out/*.tar.gz desktop/out/*.appx --clobber
 
   release:
     name: Checksums
-    needs: [prepare, apk, exe, pc]
+    needs: [prepare, apk, aab, exe, pc]
     if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     concurrency: { group: release-publish, cancel-in-progress: false }
     runs-on: ubuntu-latest
@@ -319,7 +412,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: files
-          pattern: "{apk-*,windows-exe,pc-*}"
+          pattern: "{apk-*,android-aab,windows-exe,pc-*}"
           merge-multiple: true
       - name: Checksums
         run: cd files && sha256sum * > SHA256SUMS.txt
