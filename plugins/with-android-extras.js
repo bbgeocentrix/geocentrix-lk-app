@@ -2,7 +2,26 @@
 //  - Android TV: leanback launcher category, touchscreen optional
 //  - Tablets / Chromebooks / PC Android runtimes: resizable activity
 //  - Picture-in-picture flag + the config changes needed for smooth rotation
-const { withAndroidManifest } = require("expo/config-plugins");
+const { withAndroidManifest, withMainActivity } = require("expo/config-plugins");
+
+// Home button while audio is playing -> native picture-in-picture (Android 8+)
+const PIP = `
+  override fun onUserLeaveHint() {
+    super.onUserLeaveHint()
+    val audio = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && audio.isMusicActive) {
+      try { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build()) } catch (e: Exception) {}
+    }
+  }
+`;
+const withPip = (config) => withMainActivity(config, (cfg) => {
+  const src = cfg.modResults.contents;
+  if (!src.includes("onUserLeaveHint")) {
+    const end = src.lastIndexOf("}");
+    cfg.modResults.contents = src.slice(0, end) + PIP + src.slice(end);
+  }
+  return cfg;
+});
 
 const NEEDED_CONFIG_CHANGES = [
   "keyboard", "keyboardHidden", "orientation", "screenSize", "smallestScreenSize",
@@ -10,7 +29,7 @@ const NEEDED_CONFIG_CHANGES = [
 ];
 
 module.exports = function withGxAndroidExtras(config) {
-  return withAndroidManifest(config, (cfg) => {
+  return withAndroidManifest(withPip(config), (cfg) => {
     const manifest = cfg.modResults.manifest;
 
     manifest["uses-feature"] = manifest["uses-feature"] || [];
