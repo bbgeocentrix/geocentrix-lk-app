@@ -348,7 +348,7 @@ export default function HomeScreen() {
         try {
           const payload = JSON.stringify(message.payload ?? {});
           void AsyncStorage.setItem("geocentrix.export.backup.v1", payload);
-          Alert.alert("Export saved", "Non-secret website data was copied into the app's encrypted local backup.");
+          Alert.alert("Export saved", "Non-secret website data was copied into the app's private local backup (not encrypted).");
         } catch {
           Alert.alert("Export failed", "Could not save the export on this device.");
         }
@@ -437,14 +437,6 @@ export default function HomeScreen() {
         return false;
       }
       if (parsed.protocol !== "https:") return false;
-      // Try opening known app links with intent (YouTube, maps, etc. remain external)
-      if (Platform.OS === "android" && (host.includes("geocentrix") || host.includes("railway.app"))) {
-        void IntentLauncher.startActivityAsync("android.intent.action.VIEW", {
-          data: url,
-          flags: 268435456,
-        }).catch(() => void openExternal(url));
-        return false;
-      }
     } catch {
       if (url === "about:blank") return true;
     }
@@ -702,7 +694,7 @@ export default function HomeScreen() {
   const unlockWithPassword = async () => {
     const ok = await verifyPassword(lockInput);
     if (!ok) {
-      setLockError("Incorrect password");
+      setLockError("Incorrect password. After 5 tries, wait 30 seconds.");
       return;
     }
     await markSessionUnlocked();
@@ -1067,7 +1059,7 @@ export default function HomeScreen() {
                 </View>
               ))}
               <Pressable onPress={() => browserRef.current?.exportData()} style={styles.primaryAction}>
-                <AppIcon name="download" size={17} color={C.white} /><Text style={styles.primaryActionText}>Export website data (encrypted local)</Text>
+                <AppIcon name="download" size={17} color={C.white} /><Text style={styles.primaryActionText}>Export website data (this device)</Text>
               </Pressable>
               <Pressable onPress={() => {
                 void (async () => {
