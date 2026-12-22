@@ -60,7 +60,9 @@ function css(el,o){ for(var k in o){ el.style.setProperty(k.replace(/[A-Z]/g,fun
 function mk(tag,st,txt){ var e=document.createElement(tag); css(e,st||{}); if(txt!=null) e.textContent=txt; return e; }
 var UI=null;
 function btn(label,fn,w){
-  var b=mk('button',{background:'rgba(8,12,22,.72)',color:'#F4F7FF',border:'1px solid #2C58A8',borderRadius:'10px',minWidth:(w||40)+'px',height:'38px',font:'700 13px sans-serif',padding:'0 8px',margin:'0 3px'},label);
+  var b=mk('button',{background:'rgba(20,40,110,.45)',color:'#F4F7FF',border:'1px solid #2F6BFF',borderRadius:'12px',boxShadow:'0 0 8px rgba(47,107,255,.7)',backdropFilter:'blur(8px)',transition:'transform .12s',minWidth:(w||40)+'px',height:'38px',font:'700 13px sans-serif',padding:'0 8px',margin:'0 3px'},label);
+  b.addEventListener('touchstart',function(){ b.style.transform='scale(.9)'; },{passive:true});
+  ['touchend','touchcancel'].forEach(function(n){ b.addEventListener(n,function(){ b.style.transform=''; }); });
   b.addEventListener('click',function(e){ e.stopPropagation(); fn(b); showBars(); });
   return b;
 }
@@ -85,9 +87,8 @@ function buildUI(){
   top.appendChild(btn('✕',function(){ exitFs(); },36));
   top.appendChild(ttl);
   top.appendChild(btn('↻',function(){ post({type:'rotate'}); },36));
-  // PiP = Android system window; ▣ = floating window inside the app
+  // One PiP button: Android system window (floating window only as fallback)
   top.appendChild(btn('⧉',function(){ hideBars(); post({type:'pip'}); },36));
-  top.appendChild(btn('▣',function(){ miniOn(); },36));
   ctl.appendChild(btn('«10',function(){ var v=S.fs; if(v) v.currentTime=Math.max(0,v.currentTime-10); },44));
   ctl.appendChild(UI.play=btn('❚❚',function(b){ var v=S.fs; if(!v) return; if(v.paused){ v.play(); b.textContent='❚❚'; } else { v.pause(); b.textContent='▶'; } },44));
   ctl.appendChild(btn('10»',function(){ var v=S.fs; if(v) v.currentTime=Math.min(v.duration||1e9,v.currentTime+10); },44));
@@ -324,7 +325,7 @@ function decorate(v){
 function report(){
   if(!S.o.media) return;
   var v=S.active||S.fs||mainVideo();
-  if(!v){ if(S.had){ S.had=false; post({type:'media',playing:false,title:'',current:0,duration:0}); } return; }
+  if(!v){ if(S.had){ S.had=false; post({type:'media',video:!!(v&&v.videoWidth),playing:false,title:'',current:0,duration:0}); } return; }
   if(v.paused&&S.lastPaused===v) return;
   S.lastPaused=v.paused?v:null; S.had=true;
   post({
@@ -371,6 +372,16 @@ var mo=new MutationObserver(function(){ if(S.scanT) return; S.scanT=setTimeout(f
 try{ mo.observe(document.documentElement,{childList:true,subtree:true}); }catch(e){}
 setInterval(scan,10000);
 
+/* ---- PiP view: style the video where it is (moving it can turn it black) ---- */
+function pipView(on){
+  var v=S.fs||S.pip&&S.pip.v||mainVideo(); if(!v) return;
+  if(S.fs){ if(S.mini) miniOff(); css(UI.root,{display:on?'none':'block'}); if(!on) showBars(); }
+  else if(on&&!S.pip){ S.pip={v:v,style:v.getAttribute('style')||''};
+    css(v,{position:'fixed',left:'0',top:'0',width:'100vw',height:'100vh',zIndex:'2147483647',objectFit:'contain',background:'#000',maxWidth:'none',maxHeight:'none'}); }
+  else if(!on&&S.pip){ S.pip.v.setAttribute('style',S.pip.style); S.pip=null; }
+  if(on) v.play();
+}
+
 /* ---- app → page commands ---- */
 window.__gxCmd=function(cmd){
   var el=S.active||S.fs||mainVideo();
@@ -380,6 +391,8 @@ window.__gxCmd=function(cmd){
     else if(cmd==='play') el.play();
     else if(cmd==='pause'||cmd==='stop') el.pause();
     else if(cmd==='exitFs') exitFs();
+    else if(cmd==='pipOn') pipView(true);
+    else if(cmd==='pipOff') pipView(false);
   }catch(e){}
   report();
 };
@@ -388,11 +401,6 @@ window.__gxExitFs=function(){ exitFs(); };
 window.__gxBr=function(v){ S.brv=Math.max(0,Math.min(1,Number(v)||0.5)); };
 window.__gxBg=function(isBg){
   S.bgAt=isBg?Date.now():0;
-  if(isBg&&S.o.pip){
-    // Android enters PiP natively; fill the window with the playing video first
-    var v=S.fs||mainVideo();
-    if(v&&!v.paused){ if(S.mini) miniOff(); else if(!S.fs) enterFs(v); hideBars(); }
-  }
   // Audio-only path: keep reporting so notification player stays alive
   if(isBg) report();
 };

@@ -6,13 +6,13 @@ import type { IconName } from "@/components/geocentrix/catalog";
 import { CACHE_LIMIT_OPTIONS, type GxSettings } from "@/lib/gx-settings";
 
 const C = {
-  panel: "#0D1220",
-  line: "#25375B",
+  panel: "#070B1C",
+  line: "#1F3FBF",
   white: "#F4F7FF",
   muted: "#9AA7BF",
   dim: "#64718B",
-  cyan: "#45D8FF",
-  blue: "#245BFF",
+  cyan: "#22E4FF",
+  blue: "#2F5BFF",
   blueSoft: "#6EA0FF",
   green: "#5CE3B0",
 };
