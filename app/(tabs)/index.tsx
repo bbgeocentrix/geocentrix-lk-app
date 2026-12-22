@@ -18,6 +18,7 @@ import {
   ToastAndroid,
   View,
   useWindowDimensions,
+  Share,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
@@ -68,13 +69,13 @@ import {
 } from "@/components/geocentrix/catalog";
 
 const C = {
-  bg: "#080808",
-  panel: "#0D1220",
-  panelRaised: "#111A2D",
-  line: "#25375B",
-  blue: "#245BFF",
+  bg: "#000000",
+  panel: "#070B1C",
+  panelRaised: "#0C1433",
+  line: "#1F3FBF",
+  blue: "#2F5BFF",
   blueSoft: "#6EA0FF",
-  cyan: "#45D8FF",
+  cyan: "#22E4FF",
   white: "#F4F7FF",
   muted: "#9AA7BF",
   dim: "#64718B",
@@ -112,6 +113,9 @@ export default function HomeScreen() {
   const [settings, setSettings] = useState<GxSettings>(DEFAULT_SETTINGS);
   const [settingsReady, setSettingsReady] = useState(false);
   const [immersive, setImmersive] = useState(false);
+  const [pipMode, setPipMode] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const pageUrl = useRef("https://geocentrix-lk.up.railway.app/");
   const [siteTheme, setSiteTheme] = useState<string | null>(null);
   const [accountItems, setAccountItems] = useState<{ k: string; v: string }[] | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -232,6 +236,16 @@ export default function HomeScreen() {
     return () => sub?.remove();
   }, []);
 
+  // PiP opened / restored / closed
+  useEffect(() => {
+    const sub = gxPip?.addListener("onMode", ({ active, closed }) => {
+      setPipMode(active);
+      browserRef.current?.mediaCommand(active ? "pipOn" : "pipOff");
+      if (closed) browserRef.current?.mediaCommand("pause");
+    });
+    return () => sub?.remove();
+  }, []);
+
   // Player notification buttons -> page
   useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -344,6 +358,8 @@ export default function HomeScreen() {
         break;
       case "media":
         mediaPlayingRef.current = message.playing;
+        // Auto PiP only while a real video is playing; audio stays in the notification
+        void gxPip?.setAuto(Boolean(settings.autoPip && message.playing && (message as { video?: boolean }).video));
         if (message.ended) { void clearMediaNotification(); break; }
         if (settings.mediaNotification && permissionState === "granted") {
           void showMediaNotification(message.title ?? "", message.playing, message.current, message.duration);
@@ -455,7 +471,9 @@ export default function HomeScreen() {
     return false;
   }, [openExternal]);
 
-  const onBrowserNavigation = useCallback((state: { canGoBack: boolean; loading: boolean }) => {
+  const onBrowserNavigation = useCallback((state: { canGoBack: boolean; loading: boolean; url?: string }) => {
+    // Query and hash are dropped so shared links never carry tokens
+    if (state.url?.startsWith("https://")) pageUrl.current = state.url.split(/[?#]/)[0];
     setCanGoBack(state.canGoBack);
     setBrowserLoading(state.loading);
     if (state.loading) setProgress((prior) => prior || 0.08);
@@ -603,7 +621,7 @@ export default function HomeScreen() {
         return true;
       }
       // Two quick presses anywhere -> exit dialog
-      const quick = Date.now() - lastQuickPress.current < 500;
+      const quick = Date.now() - lastQuickPress.current < 400;
       lastQuickPress.current = Date.now();
       if (quick) {
         Alert.alert("Exit GEOCENTRIX-LK?", "Close the app?", [
@@ -766,14 +784,39 @@ export default function HomeScreen() {
   return (
       <SafeAreaView style={[styles.screen, { backgroundColor: themeBg }]} edges={immersive ? [] : ["top", "left", "right"]}>
       <StatusBar style="light" hidden={immersive} />
-      {immersive ? null : <View style={[styles.header, { paddingTop: Platform.OS === "web" ? 10 : 2 }]}>
+      <Modal visible={toolsOpen} transparent animationType="slide" onRequestClose={() => setToolsOpen(false)}>
+        <Pressable style={{ flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.6)" }} onPress={() => setToolsOpen(false)}>
+          <View style={{ padding: 16, paddingBottom: 32, gap: 8, backgroundColor: "rgba(7,11,28,0.96)", borderTopWidth: 1, borderColor: C.blue, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
+            {([
+              ["↻  Reload page", () => browserRef.current?.reload()],
+              ["⌂  Home", () => setSelectedId("home")],
+              ["⇪  Share page", () => void Share.share({ message: pageUrl.current })],
+              ["↗  Open in browser", () => void Linking.openURL(pageUrl.current)],
+              ["⚙  Website settings", () => setSelectedId("settings")],
+            ] as [string, () => void][]).map(([label, run]) => (
+              <Pressable key={label} onPress={() => { setToolsOpen(false); run(); }} style={({ pressed }) => ({ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: pressed ? C.blue : C.panelRaised })}>
+                <Text style={{ color: C.white, fontSize: 15 }}>{label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
+      {immersive || pipMode ? null : <View style={[styles.header, { paddingTop: Platform.OS === "web" ? 10 : 2 }]}>
         <View style={styles.brandRow}>
+          {canGoBack ? (
+            <Pressable accessibilityLabel="Go back" onPress={() => browserRef.current?.goBack()} style={({ pressed }) => [styles.accountButton, { marginRight: 6 }, pressed && { transform: [{ scale: 0.88 }] }]}>
+              <Text style={{ color: C.cyan, fontSize: 24, lineHeight: 26 }}>‹</Text>
+            </Pressable>
+          ) : null}
           <Image source={require("@/assets/images/icon.png")} style={styles.brandLogo} resizeMode="cover" />
           <View style={styles.brandCopy}>
             <Text style={styles.brandTitle}>GEOCENTRIX-LK</Text>
             <Text style={styles.brandCreator}>CREATED BY BIG BOSS</Text>
             <Text style={styles.brandVersion}>VERSION {APP_VERSION}</Text>
           </View>
+          <Pressable accessibilityLabel="Open tools" onPress={() => setToolsOpen(true)} style={({ pressed }) => [styles.accountButton, { marginRight: 6 }, pressed && { transform: [{ scale: 0.88 }] }]}>
+            <Text style={{ color: C.cyan, fontSize: 20 }}>⋮</Text>
+          </Pressable>
           <Pressable accessibilityLabel="Open navigation menu" onPress={() => setDrawerOpen(true)} style={[styles.accountButton, { marginRight: 6 }]}>
             <AppIcon name="menu" size={19} color={C.white} />
           </Pressable>
