@@ -76,7 +76,7 @@ export const SiteBrowser = forwardRef<BrowserHandle, Props>(function SiteBrowser
     applySettings: (s) => {
       run(`window.__gxSet&&window.__gxSet(${JSON.stringify({
         pip: s.autoPip, helpers: s.videoHelpers, tools: s.fullscreenTools, gb: s.gestureBrightness,
-        gv: s.gestureVolume, gs: s.gestureSeek, bg: s.backgroundPlay, media: s.mediaNotification, theme: s.themeSync,
+        gv: s.gestureVolume, gs: s.gestureSeek, bg: s.backgroundPlay, media: s.mediaNotification, theme: s.themeSync, resume: s.resumePlayback, hold: s.holdSpeed,
       })})`);
     },
     exitFullscreen: () => run("window.__gxExitFs&&window.__gxExitFs()"),

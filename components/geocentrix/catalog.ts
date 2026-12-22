@@ -34,7 +34,8 @@ export type SectionId =
   | "teledrama"
   | "news"
   | "weather"
-  | "store";
+  | "store"
+  | "settings";
 
 export type SiteSection = {
   id: SectionId;
@@ -55,6 +56,7 @@ export const SITE_SECTIONS: SiteSection[] = [
   { id: "news", label: "News", shortLabel: "News", path: "/news.html", icon: "news" },
   { id: "weather", label: "Weather", shortLabel: "Weather", path: "/weather.html", icon: "weather" },
   { id: "store", label: "Store", shortLabel: "Store", path: "/appstore.html", icon: "store" },
+  { id: "settings", label: "Website settings", shortLabel: "Settings", path: "/set.html", icon: "settings" },
 ];
 
 export const SOCIAL_LINKS = [

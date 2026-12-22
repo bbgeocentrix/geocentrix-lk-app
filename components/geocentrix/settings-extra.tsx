@@ -20,6 +20,8 @@ const C = {
 type ToggleDef = { key: keyof GxSettings; title: string; text: string; icon: IconName };
 
 const PLAYER_TOGGLES: ToggleDef[] = [
+  { key: "resumePlayback", icon: "play", title: "Resume where you stopped", text: "Long videos continue from the last position saved on this device." },
+  { key: "holdSpeed", icon: "spark", title: "Hold for 2× speed", text: "Full screen: press and hold the video." },
   {
     key: "fullscreenTools",
     icon: "film",
@@ -35,8 +37,8 @@ const PLAYER_TOGGLES: ToggleDef[] = [
   {
     key: "gestureVolume",
     icon: "bell",
-    title: "Swipe for device volume",
-    text: "Full screen: slide up/down on the right half. Syncs with the phone volume (not only the HTML video volume).",
+    title: "Swipe for volume",
+    text: "Full screen: slide up/down on the right half. Changes the player volume; use the phone keys for device volume.",
   },
   {
     key: "gestureSeek",

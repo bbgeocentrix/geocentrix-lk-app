@@ -17,6 +17,8 @@ export function buildInjection(settings: GxSettings) {
     bg: settings.backgroundPlay,
     media: settings.mediaNotification,
     theme: settings.themeSync,
+    resume: settings.resumePlayback,
+    hold: settings.holdSpeed,
   });
   return String.raw`(function(){
 'use strict';
@@ -83,30 +85,66 @@ function buildUI(){
   top.appendChild(btn('✕',function(){ exitFs(); },36));
   top.appendChild(ttl);
   top.appendChild(btn('↻',function(){ post({type:'rotate'}); },36));
-  // PiP button — works for document PiP and video.requestPictureInPicture
-  top.appendChild(btn('⧉',function(){
-    var v=S.fs; if(!v) return;
-    try{
-      if(document.pictureInPictureElement){ document.exitPictureInPicture(); return; }
-      if(document.pictureInPictureEnabled && v.requestPictureInPicture){ v.requestPictureInPicture().catch(function(){}); return; }
-      post({type:'pip'}); // ask native side
-    }catch(e){ post({type:'pip'}); }
-  },36));
+  // PiP = Android system window; ▣ = floating window inside the app
+  top.appendChild(btn('⧉',function(){ hideBars(); post({type:'pip'}); },36));
+  top.appendChild(btn('▣',function(){ miniOn(); },36));
   ctl.appendChild(btn('«10',function(){ var v=S.fs; if(v) v.currentTime=Math.max(0,v.currentTime-10); },44));
-  ctl.appendChild(btn('▶',function(b){ var v=S.fs; if(!v) return; if(v.paused){ v.play(); b.textContent='❚❚'; } else { v.pause(); b.textContent='▶'; } },44));
+  ctl.appendChild(UI.play=btn('❚❚',function(b){ var v=S.fs; if(!v) return; if(v.paused){ v.play(); b.textContent='❚❚'; } else { v.pause(); b.textContent='▶'; } },44));
   ctl.appendChild(btn('10»',function(){ var v=S.fs; if(v) v.currentTime=Math.min(v.duration||1e9,v.currentTime+10); },44));
   ctl.appendChild(btn('1×',function(b){ var v=S.fs; if(!v) return; var rates=[0.5,0.75,1,1.25,1.5,2]; var i=rates.indexOf(v.playbackRate); v.playbackRate=rates[(i+1)%rates.length]; b.textContent=v.playbackRate+'×'; },44));
   ctl.appendChild(btn('MUTE',function(b){ var v=S.fs; if(!v) return; v.muted=!v.muted; b.textContent=v.muted?'UNMUTE':'MUTE'; },52));
+  ctl.appendChild(btn('HQ',function(){ quality(); },40));
+  ctl.appendChild(btn('LOOP',function(b){ var v=S.fs; if(!v) return; v.loop=!v.loop; b.textContent=v.loop?'LOOP ✓':'LOOP'; },52));
+  ctl.appendChild(btn('FIT',function(){ var v=S.fs; if(v) css(v,{objectFit:v.style.objectFit==='contain'?'cover':'contain'}); },40));
+  ctl.appendChild(btn('SLEEP',function(b){ var list=[0,15,30,60]; S.sleep=list[(list.indexOf(S.sleep||0)+1)%4];
+    clearTimeout(S.sleepT); if(S.sleep) S.sleepT=setTimeout(function(){ allMedia().forEach(function(x){ x.pause(); }); S.sleep=0; b.textContent='SLEEP'; },S.sleep*60000);
+    b.textContent=S.sleep?S.sleep+'m':'SLEEP'; },52));
+  ctl.appendChild(btn('🔒',function(){ setLock(true); },40));
+  UI.unlock=btn('🔓 Unlock',function(){ setLock(false); },90);
+  css(UI.unlock,{position:'absolute',left:'12px',top:'45%',display:'none'}); root.appendChild(UI.unlock);
   bot.appendChild(seekRow); bot.appendChild(ctl);
   return UI;
 }
+function setLock(on){
+  S.locked=on; if(!UI) return; css(UI.unlock,{display:on?'block':'none'});
+  if(on) hideBars(); else showBars();
+}
+
+/* ---- remember position (long videos, this device only) ---- */
+function posKey(v){ return 'gx_pos:'+location.pathname+':'+Math.round(v.duration); }
+function canResume(v){ return S.o.resume && isFinite(v.duration) && v.duration>120; }
+function resume(v){
+  if(v.__gxResumed===v.currentSrc||!canResume(v)) return; v.__gxResumed=v.currentSrc;
+  try{ var t=Number(localStorage.getItem(posKey(v))); if(t>15&&t<v.duration-30&&v.currentTime<5){ v.currentTime=t; flash('Resumed '+fmt(t)); } }catch(e){}
+}
+function savePos(v){ if(canResume(v)&&v.currentTime>15) try{ localStorage.setItem(posKey(v),String(Math.floor(v.currentTime))); }catch(e){} }
+
+/* ---- keyboard / TV remote ---- */
+document.addEventListener('keydown',function(e){
+  var v=S.fs; if(!v||S.locked) return;
+  var k=e.key;
+  if(k===' '||k==='k'||k==='MediaPlayPause'){ if(v.paused) v.play(); else v.pause(); }
+  else if(k==='ArrowLeft') v.currentTime=Math.max(0,v.currentTime-10);
+  else if(k==='ArrowRight') v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);
+  else if(k==='ArrowUp') v.volume=Math.min(1,v.volume+0.1);
+  else if(k==='ArrowDown') v.volume=Math.max(0,v.volume-0.1);
+  else if(k==='m') v.muted=!v.muted;
+  else if(k==='Escape') exitFs();
+  else return;
+  e.preventDefault(); showBars();
+},true);
+
 function showBars(){
-  if(!UI) return;
+  if(!UI||S.locked) return;
   UI.barsVisible=true;
   css(UI.top,{opacity:'1',pointerEvents:'auto'});
   css(UI.bot,{opacity:'1',pointerEvents:'auto'});
   clearTimeout(S.hideT);
   S.hideT=setTimeout(function(){ if(!UI) return; UI.barsVisible=false; css(UI.top,{opacity:'0',pointerEvents:'none'}); css(UI.bot,{opacity:'0',pointerEvents:'none'}); },3500);
+}
+function hideBars(){
+  if(!UI) return; clearTimeout(S.hideT); UI.barsVisible=false;
+  css(UI.top,{opacity:'0',pointerEvents:'none'}); css(UI.bot,{opacity:'0',pointerEvents:'none'});
 }
 function flash(msg){
   if(!UI) return;
@@ -114,10 +152,62 @@ function flash(msg){
   clearTimeout(UI.hud._t); UI.hud._t=setTimeout(function(){ css(UI.hud,{display:'none'}); },700);
 }
 
+/* ---- play/pause icon follows the real state ---- */
+function syncPlay(){
+  var v=S.fs; if(!v) return; var t=v.paused?'▶':'❚❚';
+  if(UI&&UI.play) UI.play.textContent=t;
+  if(S.mini) S.mini.play.textContent=t;
+}
+
+/* ---- quality: page's own HLS levels or labelled <source> tags ---- */
+function quality(){
+  var v=S.fs; if(!v) return;
+  var h=window.hls;
+  if(h&&h.media===v&&h.levels&&h.levels.length>1){
+    var n=h.autoLevelEnabled?0:h.currentLevel+1; if(n>=h.levels.length) n=-1;
+    h.currentLevel=n; flash(n<0?'Auto':h.levels[n].height+'p'); return;
+  }
+  var list=Array.prototype.filter.call(v.querySelectorAll('source'),function(s){ return s.src&&qname(s); });
+  if(list.length<2){ flash('One quality only'); return; }
+  var i=list.map(function(s){return s.src;}).indexOf(v.currentSrc), next=list[(i+1)%list.length];
+  var t=v.currentTime, paused=v.paused;
+  v.addEventListener('loadedmetadata',function(){ v.currentTime=t; if(!paused) v.play(); },{once:true});
+  v.src=next.src; flash(qname(next));
+}
+function qname(s){ return s.getAttribute('label')||s.getAttribute('data-quality')||s.getAttribute('size')||s.getAttribute('res'); }
+
+/* ---- floating mini window ---- */
+function miniOn(){
+  var v=S.fs; if(!v||S.mini) return;
+  var w=Math.min(320,window.innerWidth*0.65), h=w*9/16;
+  var x=window.innerWidth-w-8, y=window.innerHeight-h-90;
+  var box=mk('div',{position:'fixed',width:w+'px',height:h+'px',zIndex:'2147483647',touchAction:'none'});
+  var bar=mk('div',{position:'absolute',left:'0',right:'0',bottom:'0',display:'flex',justifyContent:'center'});
+  function place(){ x=Math.max(0,Math.min(window.innerWidth-w,x)); y=Math.max(0,Math.min(window.innerHeight-h,y));
+    css(box,{left:x+'px',top:y+'px'}); css(v,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'}); }
+  var play=btn('❚❚',function(){ if(v.paused) v.play(); else v.pause(); },40);
+  bar.appendChild(play);
+  bar.appendChild(btn('⛶',function(){ miniOff(); },40));
+  bar.appendChild(btn('✕',function(){ v.pause(); exitFs(); },40));
+  box.appendChild(bar); document.documentElement.appendChild(box);
+  var dx=0, dy=0;
+  box.ontouchstart=function(e){ dx=e.touches[0].clientX-x; dy=e.touches[0].clientY-y; };
+  box.ontouchmove=function(e){ e.preventDefault(); x=e.touches[0].clientX-dx; y=e.touches[0].clientY-dy; place(); };
+  S.mini={box:box,play:play};
+  css(UI.root,{display:'none'}); place(); syncPlay(); post({type:'fs',on:false});
+}
+function miniOff(){
+  if(!S.mini) return;
+  S.mini.box.remove(); S.mini=null;
+  if(!S.fs) return;
+  css(S.fs,{left:'0',top:'0',width:'100vw',height:'100vh'}); css(UI.root,{display:'block'}); showBars(); post({type:'fs',on:true});
+}
+
 /* ---- fullscreen enter / exit ---- */
 function enterFs(v){
   if(!S.o.tools||!v) return;
   buildUI();
+  if(S.fs) exitFs();
   S.fs=v; S.saved={parent:v.parentNode,next:v.nextSibling,style:v.getAttribute('style')||''};
   css(v,{position:'fixed',left:'0',top:'0',width:'100vw',height:'100vh',zIndex:'2147483646',objectFit:'contain',background:'#000',maxWidth:'none',maxHeight:'none'});
   document.documentElement.appendChild(v);
@@ -132,6 +222,8 @@ function enterFs(v){
 function exitFs(){
   if(!S.fs||!S.saved) return;
   var v=S.fs;
+  setLock(false); endHold(); savePos(v);
+  if(S.mini){ S.mini.box.remove(); S.mini=null; }
   try{ if(document.pictureInPictureElement===v) document.exitPictureInPicture(); }catch(e){}
   if(S.saved.parent){ if(S.saved.next) S.saved.parent.insertBefore(v,S.saved.next); else S.saved.parent.appendChild(v); }
   if(S.saved.style) v.setAttribute('style',S.saved.style); else v.removeAttribute('style');
@@ -142,6 +234,11 @@ function exitFs(){
 
 /* ---- gestures: brightness (left), volume→device (right), seek ---- */
 var g={mode:null,x0:0,y0:0,t0:0,v0:0,lastTap:0,tapX:0};
+function endHold(){
+  clearTimeout(g.holdT);
+  if(g.held&&S.fs) S.fs.playbackRate=g.rate;
+  var was=g.held; g.held=false; return was;
+}
 function bindGestures(){
   if(!UI) return;
   var el=UI.gest;
@@ -149,12 +246,17 @@ function bindGestures(){
     if(!e.touches||!e.touches[0]) return;
     var t=e.touches[0]; g.x0=t.clientX; g.y0=t.clientY; g.t0=Date.now(); g.mode=null;
     var v=S.fs; g.v0=v?v.currentTime:0;
+    endHold();
+    if(S.o.hold&&!S.locked) g.holdT=setTimeout(function(){ if(!S.fs||S.fs.paused) return; g.held=true; g.rate=S.fs.playbackRate; S.fs.playbackRate=2; flash('2× »'); },600);
+  };
+  el.ontouchcancel=function(){ endHold();
   };
   el.ontouchmove=function(e){
-    if(!e.touches||!e.touches[0]||!S.fs) return;
+    if(!e.touches||!e.touches[0]||!S.fs||S.locked||g.held) return;
     var t=e.touches[0]; var dx=t.clientX-g.x0, dy=t.clientY-g.y0;
     if(!g.mode){
       if(Math.abs(dx)<12&&Math.abs(dy)<12) return;
+      clearTimeout(g.holdT);
       if(Math.abs(dx)>Math.abs(dy)&&S.o.gs) g.mode='seek';
       else if(t.clientX<window.innerWidth*0.45&&S.o.gb) g.mode='br';
       else if(t.clientX>window.innerWidth*0.55&&S.o.gv) g.mode='vol';
@@ -170,16 +272,17 @@ function bindGestures(){
       flash('☀ '+Math.round(S.brv*100)+'%');
       g.y0=t.clientY;
     }else if(g.mode==='vol'){
-      // Device volume via native (not HTMLMediaElement.volume alone)
-      var step=-dy/220;
-      post({type:'deviceVolume',delta:step});
-      flash('🔊');
+      // Player volume (works inside WebView; phone volume keys set the maximum)
+      var vv=Math.max(0,Math.min(1,S.fs.volume-dy/220));
+      S.fs.muted=false; S.fs.volume=vv;
+      flash('🔊 '+Math.round(vv*100)+'%');
       g.y0=t.clientY;
     }
     showBars();
   };
   el.ontouchend=function(e){
     var now=Date.now();
+    if(endHold()||S.locked){ g.mode=null; return; }
     if(g.mode){ g.mode=null; return; }
     // double-tap skip / play-pause
     if(now-g.lastTap<320){
@@ -221,7 +324,9 @@ function decorate(v){
 function report(){
   if(!S.o.media) return;
   var v=S.active||S.fs||mainVideo();
-  if(!v){ post({type:'media',playing:false,title:'',current:0,duration:0}); return; }
+  if(!v){ if(S.had){ S.had=false; post({type:'media',playing:false,title:'',current:0,duration:0}); } return; }
+  if(v.paused&&S.lastPaused===v) return;
+  S.lastPaused=v.paused?v:null; S.had=true;
   post({
     type:'media',
     playing:!v.paused&&!v.ended,
@@ -241,14 +346,15 @@ function tick(){
     UI.ttl.textContent=title();
   }
   report();
+  var a=S.active; if(a&&!a.paused&&(S.n=(S.n||0)+1)%5===0) savePos(a);
 }
 setInterval(tick,1000);
 
 /* ---- track active media + prevent unwanted auto-pause ---- */
 function watch(el){
   if(el.__gxWatch) return; el.__gxWatch=true;
-  ['play','playing'].forEach(function(ev){ el.addEventListener(ev,function(){ S.active=el; report(); }); });
-  ['pause','ended'].forEach(function(ev){ el.addEventListener(ev,function(){ report(); }); });
+  ['play','playing'].forEach(function(ev){ el.addEventListener(ev,function(){ S.active=el; resume(el); syncPlay(); report(); }); });
+  ['pause','ended'].forEach(function(ev){ el.addEventListener(ev,function(){ syncPlay(); report(); }); });
   // If the page pauses immediately after we went to background, undo it when bg play is on
   el.addEventListener('pause',function(){
     if(S.o.bg && S.bgAt && (Date.now()-S.bgAt)<1800){
@@ -261,9 +367,9 @@ function scan(){
   auds().forEach(watch);
 }
 scan();
-var mo=new MutationObserver(function(){ scan(); });
+var mo=new MutationObserver(function(){ if(S.scanT) return; S.scanT=setTimeout(function(){ S.scanT=0; scan(); },300); });
 try{ mo.observe(document.documentElement,{childList:true,subtree:true}); }catch(e){}
-setInterval(scan,2500);
+setInterval(scan,10000);
 
 /* ---- app → page commands ---- */
 window.__gxCmd=function(cmd){
@@ -282,13 +388,10 @@ window.__gxExitFs=function(){ exitFs(); };
 window.__gxBr=function(v){ S.brv=Math.max(0,Math.min(1,Number(v)||0.5)); };
 window.__gxBg=function(isBg){
   S.bgAt=isBg?Date.now():0;
-  if(isBg&&S.o.pip&&!document.pictureInPictureElement){
-    var v=mainVideo();
-    if(v&&!v.paused&&document.pictureInPictureEnabled&&v.requestPictureInPicture){
-      try{ var r=v.requestPictureInPicture(); if(r&&r.catch) r.catch(function(){ post({type:'pip'}); }); }catch(e){ post({type:'pip'}); }
-    }else if(v&&!v.paused){
-      post({type:'pip'});
-    }
+  if(isBg&&S.o.pip){
+    // Android enters PiP natively; fill the window with the playing video first
+    var v=S.fs||mainVideo();
+    if(v&&!v.paused){ if(S.mini) miniOff(); else if(!S.fs) enterFs(v); hideBars(); }
   }
   // Audio-only path: keep reporting so notification player stays alive
   if(isBg) report();
