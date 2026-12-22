@@ -101,7 +101,13 @@ export function createCorsMiddleware(
       return;
     }
 
-    res.header("Access-Control-Allow-Origin", origin);
+    // Echo only a value taken from the server's own allowlist.
+    const trusted = [...allowedOrigins, ...configuredLocalExpoWebOrigins()].find((o) => o === origin);
+    if (!trusted) {
+      res.status(403).json({ error: "origin_not_allowed" });
+      return;
+    }
+    res.header("Access-Control-Allow-Origin", trusted);
     res.header(
       "Access-Control-Allow-Methods",
       "GET, POST, PUT, PATCH, DELETE, OPTIONS",
