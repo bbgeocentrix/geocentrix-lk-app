@@ -1,4 +1,4 @@
-# GEOCENTRIX-LK V6 - builds 5 APKs + Windows EXE and publishes them to Release v6
+# GEOCENTRIX-LK V10 - builds 4 APKs + Windows EXE and publishes them to Release v10
 # Put this file at: .github/workflows/build.yml (repository root)
 name: Build and Release
 
@@ -12,27 +12,39 @@ permissions:
   contents: write
 
 env:
-  # >>>>>>>>>> EDIT RELEASE TAG HERE (the 'v6' at the end of the next line) <<<<<<<<<<
-  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v6' }}
+  # >>>>>>>>>> EDIT RELEASE TAG HERE (the 'v10' at the end of the next line) <<<<<<<<<<
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v10' }}
 
 defaults:
   run:
     shell: bash
 
 jobs:
+  prepare:
+    name: Create release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release once, before any build finishes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || gh release create "$RELEASE_TAG" --title "GEOCENTRIX-LK $RELEASE_TAG" --target "$GITHUB_SHA" --notes "GEOCENTRIX-LK builds"
+
   apk:
+    needs: prepare
     name: APK ${{ matrix.label }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - { label: armv7, archs: "armeabi-v7a" }
           - { label: arm64-v8a, archs: "arm64-v8a" }
           - { label: x86, archs: "x86" }
           - { label: x86_64, archs: "x86_64" }
-          - { label: universal, archs: "armeabi-v7a,arm64-v8a,x86,x86_64" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -99,6 +111,12 @@ jobs:
           name: apk-${{ matrix.label }}
           path: out/*.apk
           if-no-files-found: error
+      - name: Publish to the release now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$RELEASE_TAG" out/*.apk --clobber
       - name: Show error on the Summary page
         if: failure()
         run: |
@@ -113,6 +131,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   exe:
+    needs: [prepare, apk]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     name: Windows EXE
     runs-on: windows-latest
     timeout-minutes: 30
@@ -185,6 +205,12 @@ jobs:
           name: windows-exe
           path: desktop/out/GEOCENTRIX-LK-Setup.exe
           if-no-files-found: error
+      - name: Publish to the release now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release upload "$RELEASE_TAG" desktop/out/GEOCENTRIX-LK-Setup.exe --clobber
       - name: Show error on the Summary page
         if: failure()
         run: |
@@ -196,8 +222,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   pc:
+    needs: [prepare, exe]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - { os: windows-latest, flag: --win }
@@ -272,11 +301,18 @@ jobs:
             desktop/out/*.AppImage
             desktop/out/*.deb
           if-no-files-found: error
+      - name: Publish to the release now
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          gh release upload "$RELEASE_TAG" desktop/out/*.exe desktop/out/*.AppImage desktop/out/*.deb --clobber
 
   release:
-    name: Publish Release
-    needs: [apk, exe, pc]
-    if: ${{ !cancelled() }}
+    name: Checksums
+    needs: [prepare, apk, exe, pc]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     concurrency: { group: release-publish, cancel-in-progress: false }
     runs-on: ubuntu-latest
     steps:
@@ -287,12 +323,9 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd files && sha256sum * > SHA256SUMS.txt
-      - name: Upload to the release
+      - name: Upload checksums
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            gh release create "$RELEASE_TAG" --title "GEOCENTRIX-LK $RELEASE_TAG" --target "$GITHUB_SHA" --notes "GEOCENTRIX-LK builds"
-          fi
-          gh release upload "$RELEASE_TAG" files/* --clobber
+          gh release upload "$RELEASE_TAG" files/SHA256SUMS.txt --clobber
