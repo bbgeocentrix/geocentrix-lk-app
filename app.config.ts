@@ -143,7 +143,7 @@ const config: ExpoConfig = {
           // Multi-ABI APKs for phones, tablets, TV boxes, and emulators
           buildArchs: ["armeabi-v7a", "arm64-v8a", "x86", "x86_64"],
           // Android 8.0 (API 26) through current / future targets
-          minSdkVersion: 26,
+          minSdkVersion: 24,
           targetSdkVersion: 35,
         },
       },
