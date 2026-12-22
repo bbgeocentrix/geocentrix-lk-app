@@ -8,10 +8,12 @@ const { withAndroidManifest, withMainActivity } = require("expo/config-plugins")
 const PIP = `
   override fun onUserLeaveHint() {
     super.onUserLeaveHint()
-    val audio = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O && audio.isMusicActive) {
-      try { enterPictureInPictureMode(android.app.PictureInPictureParams.Builder().build()) } catch (e: Exception) {}
-    }
+    expo.modules.gxpip.GxPipModule.userLeaving(this)
+  }
+
+  override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+    super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+    expo.modules.gxpip.GxPipModule.modeChanged(isInPictureInPictureMode, lifecycle.currentState == androidx.lifecycle.Lifecycle.State.CREATED)
   }
 `;
 const withPip = (config) => withMainActivity(config, (cfg) => {
