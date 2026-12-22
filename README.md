@@ -1,24 +1,24 @@
 # GEOCENTRIX-LK App v6 (beta)
 
-<div align="center">
+<div align="left">
 
 ## 📥 Downloads
 
-<a href="https://github.com/USERNAME/REPO/releases">
-<img src="https://img.shields.io/github/downloads/USERNAME/REPO/total?style=for-the-badge&logo=github&logoColor=white&color=4169E1&labelColor=080808&label=ALL%20DOWNLOADS"/>
+<a href="https://github.com/bbgeocentrix/geocentrix-lk-app/releases">
+<img src="https://img.shields.io/github/downloads/bbgeocentrix/geocentrix-lk-app/total?style=for-the-badge&logo=github&logoColor=white&color=4169E1&labelColor=080808&label=ALL%20DOWNLOADS"/>
 </a>
 
-<a href="https://github.com/USERNAME/REPO/releases/latest">
-<img src="https://img.shields.io/github/downloads/USERNAME/REPO/latest/total?style=for-the-badge&logo=github&logoColor=white&color=080808&labelColor=4169E1&label=LATEST%20DOWNLOADS"/>
+<a href="https://github.com/bbgeocentrix/geocentrix-lk-app/releases/latest">
+<img src="https://img.shields.io/github/downloads/bbgeocentrix/geocentrix-lk-app/latest/total?style=for-the-badge&logo=github&logoColor=white&color=080808&labelColor=4169E1&label=LATEST%20DOWNLOADS"/>
 </a>
 
-<a href="https://github.com/USERNAME/REPO/releases/latest">
-<img src="https://img.shields.io/github/v/release/USERNAME/REPO?style=for-the-badge&logo=github&logoColor=white&color=4169E1&labelColor=080808&label=LATEST%20VERSION"/>
+<a href="https://github.com/bbgeocentrix/geocentrix-lk-app/releases/latest">
+<img src="https://img.shields.io/github/v/release/bbgeocentrix/geocentrix-lk-app?style=for-the-badge&logo=github&logoColor=white&color=4169E1&labelColor=080808&label=LATEST%20VERSION"/>
 </a>
 
 <br><br>
 
-<a href="https://github.com/USERNAME/REPO/releases">
+<a href="https://github.com/bbgeocentrix/geocentrix-lk-app/releases">
 <img src="https://readme-typing-svg.demolab.com?font=Orbitron&weight=700&size=20&duration=2000&color=4169E1&center=true&vCenter=true&width=600&lines=Click+Here+to+Download;All+Releases+Available+Here" />
 </a>
 
