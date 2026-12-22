@@ -136,87 +136,6 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-  aab:
-    name: Google Play AAB
-    needs: prepare
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "22"
-          package-manager-cache: false
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-      - name: Check project files
-        run: |
-          for f in package.json app.config.ts assets/images/icon.png; do
-            if [ ! -f "$f" ]; then
-              echo "::error::$f is not at the repository root"
-              ls -a
-              exit 1
-            fi
-          done
-      - name: Remove misplaced Expo config from route directory
-        run: |
-          # Expo app.config.ts belongs beside package.json, not inside app/.
-          # The workflow already verifies that the correct root app.config.ts exists.
-          misplaced='app/(tabs)/app.config.ts'
-          if [ -f "$misplaced" ]; then
-            echo "::notice::Removing misplaced $misplaced; root app.config.ts will be used."
-            rm -- "$misplaced"
-          fi
-      - name: Install dependencies
-        run: |
-          {
-            # flat node_modules, even if .npmrc was not uploaded
-            printf '\nnode-linker=hoisted\n' >> .npmrc
-            corepack enable
-            corepack prepare pnpm@9.12.0 --activate
-            pnpm install --no-frozen-lockfile
-          } 2>&1 | tee -a build.log
-      - name: Generate Android project
-        run: |
-          npx expo prebuild --platform android --clean --no-install 2>&1 | tee -a build.log
-          # code shrinking (R8) is on by default since SDK 58: turn it off
-          printf '\nandroid.enableMinifyInReleaseBuilds=false\n' >> android/gradle.properties
-          # Java 17 is already installed by setup-java; disable the optional
-          # Foojay resolver to avoid resolving its plugin from the Plugin Portal.
-          RN_SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
-          if [ -f "$RN_SETTINGS" ]; then
-            sed -i '/org.gradle.toolchains.foojay-resolver-convention/d' "$RN_SETTINGS"
-          fi
-      - name: Build bundle
-        working-directory: android
-        run: |
-          chmod +x gradlew
-          ./gradlew bundleRelease --no-daemon "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g"
-      - name: Sign with your upload key
-        env:
-          KS: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          mkdir -p out
-          cp android/app/build/outputs/bundle/release/app-release.aab out/GEOCENTRIX-LK.aab
-          if [ -z "$KS" ]; then echo "::warning::Debug-signed AAB: Google Play will reject it"; exit 0; fi
-          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-          zip -q -d out/GEOCENTRIX-LK.aab 'META-INF/*' || true
-          jarsigner -keystore "$RUNNER_TEMP/release.jks" -storepass:env KS_PASS -keypass:env KS_PASS -sigalg SHA256withRSA -digestalg SHA-256 out/GEOCENTRIX-LK.aab "$KS_ALIAS"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: android-aab
-          path: out/*.aab
-          if-no-files-found: error
-      - name: Publish to the release now
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: gh release upload "$RELEASE_TAG" out/*.aab --clobber
-
   exe:
     needs: prepare
     name: Windows EXE
@@ -397,14 +316,32 @@ jobs:
         with:
           name: pc-${{ matrix.os }}
           path: |
+            desktop/out/*.apk
             desktop/out/*.exe
-            desktop/out/*.AppImage
-            desktop/out/*.deb
             desktop/out/*.msi
-            desktop/out/*.zip
-            desktop/out/*.rpm
-            desktop/out/*.tar.gz
+            desktop/out/*.msix
             desktop/out/*.appx
+            desktop/out/*.appxbundle
+            desktop/out/*.msixbundle
+            desktop/out/*.dmg
+            desktop/out/*.pkg
+            desktop/out/*.app
+            desktop/out/*.ipa
+            desktop/out/*.deb
+            desktop/out/*.rpm
+            desktop/out/*.AppImage
+            desktop/out/*.flatpak
+            desktop/out/*.snap
+            desktop/out/*.tar.gz
+            desktop/out/*.tar.xz
+            desktop/out/*.tgz
+            desktop/out/*.zip
+            desktop/out/*.7z
+            desktop/out/*.rar
+            desktop/out/*.pak
+            desktop/out/*.apks
+            desktop/out/*.xapk
+            desktop/out/*.apkm
           if-no-files-found: error
       - name: Publish to the release now
         env:
@@ -412,11 +349,26 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           shopt -s nullglob
-          gh release upload "$RELEASE_TAG" desktop/out/*.exe desktop/out/*.AppImage desktop/out/*.deb desktop/out/*.msi desktop/out/*.zip desktop/out/*.rpm desktop/out/*.tar.gz desktop/out/*.appx --clobber
+          files=()
+          for pattern in \
+            '*.apk' '*.exe' '*.msi' '*.msix' '*.appx' '*.appxbundle' '*.msixbundle' \
+            '*.dmg' '*.pkg' '*.app' '*.ipa' '*.deb' '*.rpm' '*.AppImage' '*.flatpak' \
+            '*.snap' '*.tar.gz' '*.tar.xz' '*.tgz' '*.zip' '*.7z' '*.rar' '*.pak' \
+            '*.apks' '*.xapk' '*.apkm'; do
+            for file in desktop/out/$pattern; do
+              [ -e "$file" ] && files+=("$file")
+            done
+          done
+          if [ "${#files[@]}" -gt 0 ]; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          else
+            echo "::error::No supported package files were produced"
+            exit 1
+          fi
 
   release:
     name: Checksums
-    needs: [prepare, apk, aab, exe, pc]
+    needs: [prepare, apk, exe, pc]
     if: ${{ !cancelled() && needs.prepare.result == 'success' }}
     concurrency: { group: release-publish, cancel-in-progress: false }
     runs-on: ubuntu-latest
