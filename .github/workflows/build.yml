@@ -87,6 +87,12 @@ jobs:
           npx expo prebuild --platform android --clean --no-install 2>&1 | tee -a build.log
           # code shrinking (R8) is on by default since SDK 58: turn it off
           printf '\nandroid.enableMinifyInReleaseBuilds=false\n' >> android/gradle.properties
+          # Java 17 is already installed by setup-java; disable the optional
+          # Foojay resolver to avoid resolving its plugin from the Plugin Portal.
+          RN_SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
+          if [ -f "$RN_SETTINGS" ]; then
+            sed -i '/org.gradle.toolchains.foojay-resolver-convention/d' "$RN_SETTINGS"
+          fi
       - name: Build release APK
         working-directory: android
         run: |
@@ -177,6 +183,12 @@ jobs:
           npx expo prebuild --platform android --clean --no-install 2>&1 | tee -a build.log
           # code shrinking (R8) is on by default since SDK 58: turn it off
           printf '\nandroid.enableMinifyInReleaseBuilds=false\n' >> android/gradle.properties
+          # Java 17 is already installed by setup-java; disable the optional
+          # Foojay resolver to avoid resolving its plugin from the Plugin Portal.
+          RN_SETTINGS="node_modules/@react-native/gradle-plugin/settings.gradle.kts"
+          if [ -f "$RN_SETTINGS" ]; then
+            sed -i '/org.gradle.toolchains.foojay-resolver-convention/d' "$RN_SETTINGS"
+          fi
       - name: Build bundle
         working-directory: android
         run: |
