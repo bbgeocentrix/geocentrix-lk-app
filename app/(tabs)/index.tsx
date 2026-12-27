@@ -136,6 +136,9 @@ export default function HomeScreen() {
   const lastQuickPress = useRef(0);
   const mediaPlayingRef = useRef(false);
   const splashScale = useRef(new Animated.Value(1)).current;
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const progressGlow = useRef(new Animated.Value(0.4)).current;
+  const titleFade = useRef(new Animated.Value(0)).current;
   const notifIdRef = useRef<string | null>(null);
 
   const section = useMemo(() => currentSection(selectedId), [selectedId]);
@@ -229,6 +232,55 @@ export default function HomeScreen() {
     });
     return () => sub.remove();
   }, [settings.deviceLockProtection, settings.appLockEnabled, passwordExists]);
+
+  // Auto-try biometric when lock screen appears (no button click needed)
+  useEffect(() => {
+    if (!lockReady || !locked || !settings.biometricUnlock || !settings.appLockEnabled) return;
+    let cancelled = false;
+    const t = setTimeout(() => {
+      if (cancelled) return;
+      void (async () => {
+        const result = await tryBiometricUnlock();
+        if (cancelled) return;
+        if (result.ok) {
+          await markSessionUnlocked();
+          setLocked(false);
+          setLockError("");
+        }
+      })();
+    }, 350);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [lockReady, locked, settings.biometricUnlock, settings.appLockEnabled]);
+
+  // Smooth progress + glow outline animation
+  useEffect(() => {
+    Animated.timing(progressAnim, {
+      toValue: Math.max(0.08, Math.min(1, progress || 0)),
+      duration: 480,
+      useNativeDriver: false,
+    }).start();
+  }, [progress, progressAnim]);
+
+  useEffect(() => {
+    if (!browserLoading) {
+      progressGlow.setValue(0.4);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(progressGlow, { toValue: 1, duration: 900, useNativeDriver: false }),
+        Animated.timing(progressGlow, { toValue: 0.35, duration: 900, useNativeDriver: false }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [browserLoading, progressGlow]);
+
+  // Title fade-in on section change / load
+  useEffect(() => {
+    titleFade.setValue(0);
+    Animated.timing(titleFade, { toValue: 1, duration: 620, useNativeDriver: true }).start();
+  }, [selectedId, browserLoading, titleFade]);
 
   // Play/Pause button inside the Android PiP window -> page
   useEffect(() => {
@@ -791,11 +843,10 @@ export default function HomeScreen() {
               ["↻  Reload page", () => browserRef.current?.reload()],
               ["⌂  Home", () => setSelectedId("home")],
               ["⇪  Share page", () => void Share.share({ message: pageUrl.current })],
-              ["↗  Open in browser", () => void Linking.openURL(pageUrl.current)],
               ["⚙  Website settings", () => setSelectedId("settings")],
             ] as [string, () => void][]).map(([label, run]) => (
-              <Pressable key={label} onPress={() => { setToolsOpen(false); run(); }} style={({ pressed }) => ({ padding: 14, borderRadius: 12, borderWidth: 1, borderColor: C.line, backgroundColor: pressed ? C.blue : C.panelRaised })}>
-                <Text style={{ color: C.white, fontSize: 15 }}>{label}</Text>
+              <Pressable key={label} onPress={() => { setToolsOpen(false); run(); }} style={({ pressed }) => ({ padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: pressed ? C.cyan : C.line, backgroundColor: pressed ? "rgba(47,91,255,0.35)" : C.panelRaised, shadowColor: C.blue, shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 })}>
+                <Text style={{ color: C.white, fontSize: 15, fontWeight: "600", letterSpacing: 0.3 }}>{label}</Text>
               </Pressable>
             ))}
           </View>
@@ -810,9 +861,9 @@ export default function HomeScreen() {
           ) : null}
           <Image source={require("@/assets/images/icon.png")} style={styles.brandLogo} resizeMode="cover" />
           <View style={styles.brandCopy}>
-            <Text style={styles.brandTitle}>GEOCENTRIX-LK</Text>
-            <Text style={styles.brandCreator}>CREATED BY BIG BOSS</Text>
-            <Text style={styles.brandVersion}>VERSION {APP_VERSION}</Text>
+            <Animated.Text style={[styles.brandTitle, { opacity: titleFade }]}>GEOCENTRIX-LK</Animated.Text>
+            <Animated.Text style={[styles.brandCreator, { opacity: titleFade }]}>CREATED BY BIG BOSS</Animated.Text>
+            <Animated.Text style={[styles.brandVersion, { opacity: titleFade }]}>VERSION {APP_VERSION}</Animated.Text>
           </View>
           <Pressable accessibilityLabel="Open tools" onPress={() => setToolsOpen(true)} style={({ pressed }) => [styles.accountButton, { marginRight: 6 }, pressed && { transform: [{ scale: 0.88 }] }]}>
             <Text style={{ color: C.cyan, fontSize: 20 }}>⋮</Text>
@@ -888,9 +939,22 @@ export default function HomeScreen() {
                   <Image source={require("@/assets/images/icon.png")} style={styles.loadingLogo} resizeMode="cover" />
                 </View>
                 <ActivityIndicator color={C.cyan} size="small" />
-                <Text style={styles.loadingTitle}>Connecting to GEOCENTRIX-LK</Text>
-                <Text style={styles.loadingSubtitle}>Loading {section.label}</Text>
-                <View style={styles.progressTrack}><View style={[styles.progressBar, { width: `${Math.max(8, Math.min(100, progress * 100))}%` }]} /></View>
+                <Animated.Text style={[styles.loadingTitle, { opacity: titleFade }]}>Connecting to GEOCENTRIX-LK</Animated.Text>
+                <Animated.Text style={[styles.loadingSubtitle, { opacity: titleFade }]}>Loading {section.label}</Animated.Text>
+                <Animated.View style={[
+                  styles.progressTrack,
+                  {
+                    borderColor: progressGlow.interpolate({
+                      inputRange: [0.35, 1],
+                      outputRange: ["rgba(47,91,255,0.35)", "rgba(34,228,255,0.95)"],
+                    }),
+                    shadowOpacity: progressGlow.interpolate({ inputRange: [0.35, 1], outputRange: [0.25, 0.85] }),
+                  },
+                ]}>
+                  <Animated.View style={[styles.progressBar, {
+                    width: progressAnim.interpolate({ inputRange: [0, 1], outputRange: ["8%", "100%"] }),
+                  }]} />
+                </Animated.View>
               </View>
             ) : null}
             {browserError ? (
@@ -1190,10 +1254,10 @@ export default function HomeScreen() {
       </Modal>
       <Modal visible={lockReady && locked} animationType="fade" onRequestClose={() => {}}>
         <View style={{ flex: 1, backgroundColor: "#05070D", justifyContent: "center", padding: 24 }}>
-          <View style={{ backgroundColor: C.panel, borderRadius: 18, borderWidth: 1, borderColor: C.line, padding: 20 }}>
-            <Text style={{ color: C.white, fontSize: 18, fontWeight: "900", textAlign: "center" }}>GEOCENTRIX-LK locked</Text>
-            <Text style={{ color: C.muted, fontSize: 11, textAlign: "center", marginTop: 8, lineHeight: 16 }}>
-              Enter your app password or use biometric unlock to continue.
+          <View style={{ backgroundColor: C.panel, borderRadius: 20, borderWidth: 1.5, borderColor: C.blue, padding: 22, shadowColor: C.cyan, shadowOpacity: 0.25, shadowRadius: 16, elevation: 10 }}>
+            <Text style={{ color: C.white, fontSize: 19, fontWeight: "900", textAlign: "center", letterSpacing: 0.6 }}>GEOCENTRIX-LK locked</Text>
+            <Text style={{ color: C.muted, fontSize: 12, textAlign: "center", marginTop: 10, lineHeight: 17 }}>
+              Biometric unlock is attempted automatically. Or enter password.
             </Text>
             <TextInput
               value={lockInput}
@@ -1201,16 +1265,16 @@ export default function HomeScreen() {
               secureTextEntry
               placeholder="Password"
               placeholderTextColor={C.dim}
-              style={{ marginTop: 18, borderWidth: 1, borderColor: C.line, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, color: C.white, backgroundColor: "#0A1220" }}
+              style={{ marginTop: 18, borderWidth: 1.5, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 13, color: C.white, backgroundColor: "#0A1220" }}
               onSubmitEditing={() => void unlockWithPassword()}
             />
             {lockError ? <Text style={{ color: C.red, marginTop: 8, fontSize: 11 }}>{lockError}</Text> : null}
-            <Pressable onPress={() => void unlockWithPassword()} style={[styles.primaryAction, { marginTop: 14 }]}>
+            <Pressable onPress={() => void unlockWithPassword()} style={[styles.primaryAction, { marginTop: 14, borderWidth: 1.5, borderColor: C.cyan }]}>
               <Text style={styles.primaryActionText}>Unlock</Text>
             </Pressable>
             {settings.biometricUnlock ? (
-              <Pressable onPress={() => void unlockWithBiometric()} style={[styles.secondaryAction, { justifyContent: "center", marginTop: 6 }]}>
-                <Text style={styles.secondaryActionText}>Use biometric</Text>
+              <Pressable onPress={() => void unlockWithBiometric()} style={[styles.secondaryAction, { justifyContent: "center", marginTop: 8, borderWidth: 1.5, borderColor: C.line, borderRadius: 12 }]}>
+                <Text style={styles.secondaryActionText}>Retry biometric</Text>
               </Pressable>
             ) : null}
           </View>
@@ -1340,9 +1404,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: C.bg },
   header: { paddingHorizontal: 6, paddingBottom: 2, borderBottomWidth: 1, borderBottomColor: "#17233A" },
   brandRow: { flexDirection: "row", alignItems: "center", minHeight: 38 },
-  brandLogo: { width: 38, height: 38, borderRadius: 11, borderWidth: 1, borderColor: "#3359A4", backgroundColor: C.bg },
-  brandCopy: { flex: 1, marginLeft: 9 },
-  brandTitle: { color: C.white, fontSize: 15, fontWeight: "900", letterSpacing: 1.2 },
+  brandLogo: { width: 40, height: 40, borderRadius: 12, borderWidth: 1.5, borderColor: C.cyan, backgroundColor: C.bg, shadowColor: C.cyan, shadowOpacity: 0.35, shadowRadius: 6, elevation: 3 },
+  brandCopy: { flex: 1, marginLeft: 10 },
+  brandTitle: { color: C.white, fontSize: 15, fontWeight: "900", letterSpacing: 1.3 },
   brandCreator: { color: C.blueSoft, fontSize: 7, fontWeight: "700", letterSpacing: 1.2, marginTop: 1 },
   brandVersion: { color: C.dim, fontSize: 7, letterSpacing: 1.0, marginTop: 1 },
   accountButton: { width: 36, height: 36, borderRadius: 11, borderWidth: 1, borderColor: C.line, backgroundColor: "#10182A", alignItems: "center", justifyContent: "center" },
@@ -1357,24 +1421,24 @@ const styles = StyleSheet.create({
   refreshButton: { width: 32, height: 32, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: C.panel, borderColor: C.line, borderWidth: 1 },
   sectionScroller: { flexGrow: 0, width: "100%", maxWidth: 900, marginBottom: 4 },
   sectionStrip: { flexDirection: "row", gap: 5, paddingRight: 8 },
-  sectionChip: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 9, height: 30, paddingHorizontal: 9, backgroundColor: C.panel, borderWidth: 1, borderColor: "#19253C" },
-  sectionChipActive: { backgroundColor: "#112347", borderColor: C.blue },
-  sectionChipText: { color: C.muted, fontSize: 10, fontWeight: "700" },
+  sectionChip: { flexDirection: "row", alignItems: "center", gap: 5, borderRadius: 12, height: 32, paddingHorizontal: 11, backgroundColor: C.panel, borderWidth: 1.5, borderColor: "#1A2A4A" },
+  sectionChipActive: { backgroundColor: "#112347", borderColor: C.cyan, shadowColor: C.cyan, shadowOpacity: 0.35, shadowRadius: 6, elevation: 3 },
+  sectionChipText: { color: C.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.2 },
   sectionChipTextActive: { color: C.white },
-  browserCard: { flex: 1, alignSelf: "stretch", width: "100%", borderRadius: 8, overflow: "hidden", borderColor: "#29416F", borderWidth: 1, backgroundColor: "#06080E", shadowColor: C.blue, shadowOpacity: 0.13, shadowRadius: 12, shadowOffset: { width: 0, height: 0 }, elevation: 4 },
+  browserCard: { flex: 1, alignSelf: "stretch", width: "100%", borderRadius: 14, overflow: "hidden", borderColor: "#2A4A8A", borderWidth: 1.5, backgroundColor: "#06080E", shadowColor: C.blue, shadowOpacity: 0.22, shadowRadius: 14, shadowOffset: { width: 0, height: 0 }, elevation: 6 },
   browserTopbar: { height: 18, flexDirection: "row", alignItems: "center", paddingHorizontal: 6, gap: 5, borderBottomWidth: 1, borderBottomColor: "#1B2C49", backgroundColor: "#0E1420" },
   secureMark: { width: 22, height: 22, borderRadius: 7, alignItems: "center", justifyContent: "center", backgroundColor: "#122821" },
   addressSpacer: { flex: 1 },
   browserControl: { width: 28, height: 28, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "#17243D" },
   browserViewport: { flex: 1, minHeight: 180, position: "relative", backgroundColor: C.bg },
   webView: { flex: 1, backgroundColor: C.bg },
-  loadingOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "#080B12", alignItems: "center", justifyContent: "center", padding: 24 },
-  loadingGlow: { width: 72, height: 72, borderRadius: 24, padding: 7, borderWidth: 1, borderColor: "#2C58A8", backgroundColor: "#0B162A", marginBottom: 16 },
-  loadingLogo: { width: "100%", height: "100%", borderRadius: 17 },
-  loadingTitle: { color: C.white, fontSize: 12, fontWeight: "700", marginTop: 12 },
-  loadingSubtitle: { color: C.muted, fontSize: 10, marginTop: 5 },
-  progressTrack: { width: 118, height: 3, marginTop: 15, borderRadius: 2, backgroundColor: "#202C43", overflow: "hidden" },
-  progressBar: { height: 3, backgroundColor: C.blue, borderRadius: 2 },
+  loadingOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(5,8,16,0.97)", alignItems: "center", justifyContent: "center", padding: 24 },
+  loadingGlow: { width: 76, height: 76, borderRadius: 26, padding: 8, borderWidth: 1.5, borderColor: "#2C58A8", backgroundColor: "#0B162A", marginBottom: 16, shadowColor: C.cyan, shadowOpacity: 0.4, shadowRadius: 12, elevation: 6 },
+  loadingLogo: { width: "100%", height: "100%", borderRadius: 18 },
+  loadingTitle: { color: C.white, fontSize: 13, fontWeight: "800", marginTop: 14, letterSpacing: 0.4 },
+  loadingSubtitle: { color: C.muted, fontSize: 11, marginTop: 6 },
+  progressTrack: { width: 152, height: 7, marginTop: 18, borderRadius: 8, backgroundColor: "#121A2E", overflow: "hidden", borderWidth: 1.5, borderColor: "rgba(47,91,255,0.5)", shadowColor: C.cyan, shadowRadius: 10, shadowOffset: { width: 0, height: 0 }, elevation: 5 },
+  progressBar: { height: "100%", backgroundColor: C.cyan, borderRadius: 6 },
   errorOverlay: { ...StyleSheet.absoluteFill, backgroundColor: "#080B12", alignItems: "center", justifyContent: "center", padding: 30 },
   errorIcon: { width: 53, height: 53, borderRadius: 18, backgroundColor: "#10213A", borderColor: "#29416F", borderWidth: 1, alignItems: "center", justifyContent: "center", marginBottom: 15 },
   errorTitle: { color: C.white, fontWeight: "800", fontSize: 16 },
@@ -1433,8 +1497,8 @@ const styles = StyleSheet.create({
   settingTitle: { color: C.white, fontSize: 11, fontWeight: "800" },
   settingDescription: { color: C.muted, fontSize: 9, lineHeight: 15, marginTop: 4 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
-  primaryAction: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 13, marginTop: 10, borderRadius: 12, backgroundColor: C.blue, borderWidth: 1, borderColor: "#4773FF" },
-  primaryActionText: { color: C.white, fontSize: 10, fontWeight: "800", flex: 1 },
+  primaryAction: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 9, paddingHorizontal: 14, marginTop: 10, borderRadius: 14, backgroundColor: C.blue, borderWidth: 1.5, borderColor: "#5A8AFF", shadowColor: C.blue, shadowOpacity: 0.4, shadowRadius: 8, elevation: 4 },
+  primaryActionText: { color: C.white, fontSize: 11, fontWeight: "800", flex: 1, letterSpacing: 0.2 },
   secondaryAction: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: 12 },
   secondaryActionText: { color: C.blueSoft, fontSize: 10, fontWeight: "700" },
   infoNotice: { flexDirection: "row", alignItems: "center", gap: 9, padding: 12, marginTop: 9, borderRadius: 11, backgroundColor: "#0D1B18", borderWidth: 1, borderColor: "#20473E" },
