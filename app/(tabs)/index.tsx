@@ -843,7 +843,12 @@ export default function HomeScreen() {
               ["↻  Reload page", () => browserRef.current?.reload()],
               ["⌂  Home", () => setSelectedId("home")],
               ["⇪  Share page", () => void Share.share({ message: pageUrl.current })],
-              ["⚙  Website settings", () => setSelectedId("settings")],
+              ["⬇  Downloads", () => setDownloadVisible(true)],
+              ["↻  Cycle orientation", () => cycleOrientation()],
+              ["🗑  Clear site cache", () => clearWebsiteCache()],
+              ["👤  Account", () => setPanel("account")],
+              ["ℹ  About & credits", () => setPanel("about")],
+              ["⚙  App settings", () => setPanel("settings")],
             ] as [string, () => void][]).map(([label, run]) => (
               <Pressable key={label} onPress={() => { setToolsOpen(false); run(); }} style={({ pressed }) => ({ padding: 14, borderRadius: 14, borderWidth: 1.5, borderColor: pressed ? C.cyan : C.line, backgroundColor: pressed ? "rgba(47,91,255,0.35)" : C.panelRaised, shadowColor: C.blue, shadowOpacity: 0.35, shadowRadius: 8, elevation: 4 })}>
                 <Text style={{ color: C.white, fontSize: 15, fontWeight: "600", letterSpacing: 0.3 }}>{label}</Text>
@@ -1008,6 +1013,12 @@ export default function HomeScreen() {
                 <DrawerLink key={item.id} label={item.label} icon={item.icon} selected={selectedId === item.id} onPress={() => selectSection(item)} />
               ))}
               <View style={styles.drawerDivider} />
+              <Text style={styles.drawerSectionLabel}>QUICK TOOLS</Text>
+              <DrawerLink label="Downloads" icon="download" onPress={() => { setDrawerOpen(false); setDownloadVisible(true); }} />
+              <DrawerLink label="Account" icon="user" onPress={() => { setDrawerOpen(false); setPanel("account"); }} />
+              <DrawerLink label="Cycle orientation" icon="refresh" onPress={() => { setDrawerOpen(false); cycleOrientation(); }} />
+              <DrawerLink label="Clear site cache" icon="trash" onPress={() => { setDrawerOpen(false); clearWebsiteCache(); }} />
+              <View style={styles.drawerDivider} />
               <DrawerLink label="About & credits" icon="info" onPress={() => { setDrawerOpen(false); setPanel("about"); }} />
               <DrawerLink label="App settings" icon="settings" onPress={() => { setDrawerOpen(false); setPanel("settings"); }} />
               <View style={styles.drawerCredit}>
@@ -1100,6 +1111,11 @@ export default function HomeScreen() {
                     }},
                   ]);
                 }}
+                onOpenDownloads={() => setDownloadVisible(true)}
+                onCycleOrientation={cycleOrientation}
+                onClearCache={clearWebsiteCache}
+                onHardReload={reloadBrowser}
+                orientationLabel={orientationMode === "auto" ? "Sensor / auto" : orientationMode === "landscape" ? "Landscape" : "Portrait"}
               />
               <Text style={styles.settingsGroupTitle}>WEBSITE DATA</Text>
               <View style={styles.settingCard}>
