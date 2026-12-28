@@ -117,6 +117,11 @@ type Props = {
   onSetupPassword?: () => void;
   onClearPassword?: () => void;
   hasPassword?: boolean;
+  onOpenDownloads?: () => void;
+  onCycleOrientation?: () => void;
+  onClearCache?: () => void;
+  onHardReload?: () => void;
+  orientationLabel?: string;
 };
 
 export function ExtraSettings({
@@ -128,6 +133,11 @@ export function ExtraSettings({
   onSetupPassword,
   onClearPassword,
   hasPassword,
+  onOpenDownloads,
+  onCycleOrientation,
+  onClearCache,
+  onHardReload,
+  orientationLabel,
 }: Props) {
   const openBatterySettings = async () => {
     if (Platform.OS !== "android") return;
@@ -274,6 +284,78 @@ export function ExtraSettings({
       >
         <Text style={styles.linkText}>Why no phone / contacts / storage permission?</Text>
         <AppIcon name="info" size={14} color={C.blueSoft} />
+      </Pressable>
+
+      <Text style={styles.group}>EXTRA SHORTCUTS</Text>
+      {onOpenDownloads ? (
+        <Pressable onPress={onOpenDownloads} style={styles.action}>
+          <Text style={styles.actionText}>Open downloads</Text>
+          <AppIcon name="download" size={15} color={C.white} />
+        </Pressable>
+      ) : null}
+      {onHardReload ? (
+        <Pressable onPress={onHardReload} style={styles.action}>
+          <Text style={styles.actionText}>Hard reload (fresh page)</Text>
+          <AppIcon name="refresh" size={15} color={C.white} />
+        </Pressable>
+      ) : null}
+      {onCycleOrientation ? (
+        <Pressable onPress={onCycleOrientation} style={styles.linkRow}>
+          <Text style={styles.linkText}>
+            Orientation · {orientationLabel || "auto"}
+          </Text>
+          <AppIcon name="refresh" size={14} color={C.blueSoft} />
+        </Pressable>
+      ) : null}
+      {onClearCache ? (
+        <Pressable onPress={onClearCache} style={styles.dangerAction}>
+          <Text style={styles.dangerText}>Clear site cache & history</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        onPress={() => {
+          if (Platform.OS === "android") {
+            void IntentLauncher.startActivityAsync("android.settings.APPLICATION_DETAILS_SETTINGS", {
+              data: "package:bb.geocentrix.lk.app",
+            }).catch(() => void Linking.openSettings());
+          } else {
+            void Linking.openSettings();
+          }
+        }}
+        style={styles.linkRow}
+      >
+        <Text style={styles.linkText}>Open app system settings</Text>
+        <AppIcon name="external" size={14} color={C.blueSoft} />
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          if (Platform.OS === "android") {
+            void IntentLauncher.startActivityAsync("android.settings.PICTURE_IN_PICTURE_SETTINGS").catch(() =>
+              void Linking.openSettings(),
+            );
+          } else {
+            void Linking.openSettings();
+          }
+        }}
+        style={styles.linkRow}
+      >
+        <Text style={styles.linkText}>Picture-in-picture system settings</Text>
+        <AppIcon name="external" size={14} color={C.blueSoft} />
+      </Pressable>
+      <Pressable
+        onPress={() => {
+          if (Platform.OS === "android") {
+            void IntentLauncher.startActivityAsync("android.settings.DISPLAY_SETTINGS").catch(() =>
+              void Linking.openSettings(),
+            );
+          } else {
+            void Linking.openSettings();
+          }
+        }}
+        style={styles.linkRow}
+      >
+        <Text style={styles.linkText}>Display & brightness settings</Text>
+        <AppIcon name="external" size={14} color={C.blueSoft} />
       </Pressable>
     </View>
   );
